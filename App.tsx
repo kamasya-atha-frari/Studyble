@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -44,6 +44,7 @@ import {
   ActiveLiveAnswer,
   ActiveLiveQuestion,
   AmbientMixerState,
+  LiveMessageItem,
   LiveMessageKind,
   LiveVoteChoice,
   QuestionItem,
@@ -92,6 +93,39 @@ const BASE_TAB_BAR_STYLE = {
   borderTopColor: COLORS.border,
 } as const;
 
+function buildQuestionFromLiveMessage(
+  room: StudyRoom,
+  msg: LiveMessageItem
+): QuestionItem {
+  return {
+    id: msg.id,
+    title: msg.text,
+    detail: '',
+    topic: room.title,
+    author: msg.sender,
+    roomId: room.id,
+    roomTitle: room.title,
+    createdAt: msg.createdAt,
+    createdAtMs: msg.createdAtMs,
+    votes: msg.votes,
+    hasVoted: msg.hasVoted,
+    verified: msg.verified,
+    status: msg.status,
+    resolutionNote: msg.resolutionNote,
+    answers: msg.answerText
+      ? [
+          {
+            id: `ans-${msg.id}`,
+            author: msg.answererName ?? 'Peer',
+            body: msg.answerText,
+            createdAt: msg.createdAt,
+            verified: msg.verified,
+          },
+        ]
+      : [],
+  };
+}
+
 registerNativeAudioAdapter({
   async createLoopingPlayer(source, initialVolume) {
     const player = createAudioPlayer(source);
@@ -121,6 +155,25 @@ export default function App() {
   const [rooms, setRooms] = useState<StudyRoom[]>(INITIAL_ROOMS);
   const [questions, setQuestions] = useState<QuestionItem[]>(INITIAL_QUESTIONS);
   const [profile, setProfile] = useState<StudyProfileState>(INITIAL_PROFILE);
+
+  // Unified Peer Q&A list: persisted questions + any live-room questions not yet materialized
+  const unifiedQuestions = useMemo<QuestionItem[]>(() => {
+    const existingIds = new Set(questions.map((q) => q.id));
+    const roomDerived: QuestionItem[] = [];
+    for (const room of rooms) {
+      for (const msg of room.messages) {
+        if (msg.kind !== 'question' || existingIds.has(msg.id)) continue;
+        existingIds.add(msg.id);
+        roomDerived.push(buildQuestionFromLiveMessage(room, msg));
+      }
+    }
+    return [...questions, ...roomDerived].sort(
+      (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+    );
+  }, [questions, rooms]);
+
+  const unifiedQuestionsRef = useRef<QuestionItem[]>(unifiedQuestions);
+  unifiedQuestionsRef.current = unifiedQuestions;
 
   // Shared Pomodoro timer state synced across Home (RoomsScreen) and Join Live (LiveRoomScreen)
   const focusMinutes = Math.max(1, profile.defaultFocusMinutes);
@@ -259,27 +312,28 @@ export default function App() {
   }, []);
 
   const handleSendLiveMessage = useCallback(
-    (roomId: string, text: string, kind: LiveMessageKind = 'question') => {
+    (roomId: string, text: string) => {
+      const clean = text.trim();
+      if (!clean) return;
+
+      const now = Date.now();
+      const msgId = `m-${now}`;
+      const senderName = profileRef.current.studentName;
+      const targetRoom = roomsRef.current.find((r) => r.id === roomId);
+      const originRoomTitle = targetRoom?.title ?? 'Study Room';
+
       setRooms((prev) => {
-        const now = Date.now();
-        const msgId = `m-${now}`;
-        const senderName = profileRef.current.studentName;
         const updated = prev.map((room) => {
           if (room.id !== roomId) return room;
-          const nextQuestion: ActiveLiveQuestion | null | undefined =
-            kind === 'question'
-              ? {
-                  id: msgId,
-                  roomId,
-                  askerName: senderName,
-                  text,
-                  createdAt: 'Just now',
-                }
-              : room.activeLiveQuestion;
+          const nextQuestion: ActiveLiveQuestion = {
+            id: msgId,
+            roomId,
+            askerName: senderName,
+            text: clean,
+            createdAt: 'Just now',
+          };
           const nextAnswer: ActiveLiveAnswer | null | undefined =
-            kind === 'question' &&
-            room.activeLiveAnswer &&
-            room.activeLiveAnswer.status !== 'voting'
+            room.activeLiveAnswer && room.activeLiveAnswer.status !== 'voting'
               ? null
               : room.activeLiveAnswer;
 
@@ -291,7 +345,7 @@ export default function App() {
               {
                 id: msgId,
                 sender: senderName,
-                text,
+                text: clean,
                 kind: 'question' as LiveMessageKind,
                 votes: 1,
                 hasVoted: true,
@@ -307,6 +361,28 @@ export default function App() {
         void saveRooms(updated);
         return updated;
       });
+
+      // Persist linked question in Peer Q&A so tapping it opens its answer thread
+      const linkedQuestion: QuestionItem = {
+        id: msgId,
+        title: clean,
+        detail: '',
+        topic: originRoomTitle,
+        author: senderName,
+        roomId,
+        roomTitle: originRoomTitle,
+        createdAt: 'Just now',
+        createdAtMs: now,
+        votes: 1,
+        hasVoted: true,
+        verified: false,
+        answers: [],
+      };
+      setQuestions((prev) => {
+        const updated = [linkedQuestion, ...prev];
+        void saveQuestions(updated);
+        return updated;
+      });
     },
     []
   );
@@ -317,7 +393,13 @@ export default function App() {
       if (!clean) return;
 
       const now = Date.now();
+      const answerId = `ans-${now}`;
       const answererName = profileRef.current.studentName;
+      const targetRoom = roomsRef.current.find((r) => r.id === roomId);
+      const activeQSnapshot = targetRoom?.activeLiveQuestion;
+      if (!targetRoom || !activeQSnapshot || activeQSnapshot.id !== questionId) {
+        return;
+      }
 
       setRooms((prev) => {
         const updated = prev.map((room) => {
@@ -326,7 +408,7 @@ export default function App() {
           if (!activeQ || activeQ.id !== questionId) return room;
 
           const newAnswer: ActiveLiveAnswer = {
-            id: `ans-${now}`,
+            id: answerId,
             roomId,
             questionId: activeQ.id,
             questionText: activeQ.text,
@@ -380,6 +462,42 @@ export default function App() {
         });
         roomsRef.current = updated;
         void saveRooms(updated);
+        return updated;
+      });
+
+      // Mirror the live answer into the linked Peer Q&A thread
+      setQuestions((prev) => {
+        const exists = prev.some((q) => q.id === questionId);
+        const newAnswerEntry = {
+          id: answerId,
+          author: answererName,
+          body: clean,
+          createdAt: 'Just now',
+        };
+        const updated = exists
+          ? prev.map((q) =>
+              q.id === questionId
+                ? { ...q, createdAtMs: now, answers: [...q.answers, newAnswerEntry] }
+                : q
+            )
+          : [
+              {
+                id: activeQSnapshot.id,
+                title: activeQSnapshot.text,
+                detail: '',
+                topic: targetRoom.title,
+                author: activeQSnapshot.askerName,
+                roomId: targetRoom.id,
+                roomTitle: targetRoom.title,
+                createdAt: activeQSnapshot.createdAt,
+                createdAtMs: now,
+                votes: 1,
+                hasVoted: false,
+                answers: [newAnswerEntry],
+              },
+              ...prev,
+            ];
+        void saveQuestions(updated);
         return updated;
       });
     },
@@ -614,6 +732,46 @@ export default function App() {
       roomsRef.current = updatedRooms;
       setRooms(updatedRooms);
       void saveRooms(updatedRooms);
+
+      // Sync accepted/discarded live vote resolutions onto linked Peer Q&A questions
+      const resolvedByQuestionId = new Map<
+        string,
+        { status: 'accepted' | 'discarded'; verified: boolean; resolutionNote?: string; answerId: string }
+      >();
+      for (const room of updatedRooms) {
+        const ans = room.activeLiveAnswer;
+        if (ans && ans.status !== 'voting' && ans.questionId) {
+          resolvedByQuestionId.set(ans.questionId, {
+            status: ans.status,
+            verified: ans.status === 'accepted',
+            resolutionNote: ans.resolutionNote,
+            answerId: ans.id,
+          });
+        }
+      }
+      if (resolvedByQuestionId.size > 0) {
+        setQuestions((prev) => {
+          let qChanged = false;
+          const nextQs = prev.map((q) => {
+            const res = resolvedByQuestionId.get(q.id);
+            if (!res) return q;
+            qChanged = true;
+            return {
+              ...q,
+              status: res.status,
+              verified: res.verified,
+              resolutionNote: res.resolutionNote,
+              answers: q.answers.map((a) =>
+                a.id === res.answerId ? { ...a, verified: res.verified } : a
+              ),
+            };
+          });
+          if (qChanged) {
+            void saveQuestions(nextQs);
+          }
+          return qChanged ? nextQs : prev;
+        });
+      }
 
       if (pointsDelta > 0 || newlyVerifiedKeys.length > 0) {
         const todayKey = getLocalDateKey();
@@ -965,7 +1123,16 @@ export default function App() {
       void saveProfile(updatedProfile);
 
       setQuestions((prev) => {
-        const updated = prev.map((q) => {
+        const exists = prev.some((q) => q.id === questionId);
+        const sourceList = exists
+          ? prev
+          : (() => {
+              const fallback = unifiedQuestionsRef.current.find(
+                (q) => q.id === questionId
+              );
+              return fallback ? [fallback, ...prev] : prev;
+            })();
+        const updated = sourceList.map((q) => {
           if (q.id !== questionId) return q;
           return {
             ...q,
@@ -1052,20 +1219,31 @@ export default function App() {
   }, []);
 
   const handleAddAnswer = useCallback((questionId: string, body: string) => {
+    const clean = body.trim();
+    if (!clean) return;
+
+    const newAnswer = {
+      id: `a-${Date.now()}`,
+      author: profileRef.current.studentName,
+      body: clean,
+      createdAt: 'Just now',
+    };
+
     setQuestions((prev) => {
-      const updated = prev.map((q) => {
+      const exists = prev.some((q) => q.id === questionId);
+      const sourceList = exists
+        ? prev
+        : (() => {
+            const fallback = unifiedQuestionsRef.current.find(
+              (q) => q.id === questionId
+            );
+            return fallback ? [fallback, ...prev] : prev;
+          })();
+      const updated = sourceList.map((q) => {
         if (q.id !== questionId) return q;
         return {
           ...q,
-          answers: [
-            ...q.answers,
-            {
-              id: `a-${Date.now()}`,
-              author: profileRef.current.studentName,
-              body,
-              createdAt: 'Just now',
-            },
-          ],
+          answers: [...q.answers, newAnswer],
         };
       });
       void saveQuestions(updated);
@@ -1229,10 +1407,7 @@ export default function App() {
                 <QnAStack.Screen name="QnAList">
                   {({ navigation }) => (
                     <QnAScreen
-                      rooms={rooms}
-                      questions={questions}
-                      onAddQuestion={handleAddQuestion}
-                      onToggleVote={handleToggleVote}
+                      questions={unifiedQuestions}
                       onOpenQuestion={(questionId) =>
                         navigation.navigate('QuestionDetail', { questionId })
                       }
@@ -1242,7 +1417,9 @@ export default function App() {
                 <QnAStack.Screen name="QuestionDetail">
                   {({ navigation, route }) => (
                     <QuestionDetailScreen
-                      question={questions.find((q) => q.id === route.params.questionId)}
+                      question={unifiedQuestions.find(
+                        (q) => q.id === route.params.questionId
+                      )}
                       studentName={profile.studentName}
                       verifiedItemIds={profile.verifiedItemIds}
                       onAddAnswer={handleAddAnswer}
@@ -1260,7 +1437,7 @@ export default function App() {
               <ProfileScreen
                 profile={profile}
                 joinedRoomsCount={rooms.filter((r) => r.isJoined).length}
-                questionsCount={questions.length}
+                questionsCount={unifiedQuestions.length}
                 onUpdateProfile={handleUpdateProfile}
                 onUnlockBadge={handleUnlockBadge}
                 onResetAll={handleResetAll}

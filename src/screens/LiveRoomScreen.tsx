@@ -54,7 +54,7 @@ interface LiveRoomScreenProps {
   room: StudyRoom | undefined;
   profile: StudyProfileState;
   onLeaveRoom: (roomId: string) => void;
-  onSendLiveMessage: (roomId: string, text: string, kind: LiveMessageKind) => void;
+  onSendLiveMessage: (roomId: string, text: string) => void;
   onToggleLiveVote: (roomId: string, messageId: string) => void;
   onSubmitLiveAnswer: (roomId: string, questionId: string, answerText: string) => void;
   onVoteLiveAnswer: (roomId: string, answerId: string, choice: LiveVoteChoice) => void;
@@ -500,7 +500,7 @@ export function LiveRoomScreen({
       return;
     }
 
-    onSendLiveMessage(room.id, clean, 'question');
+    onSendLiveMessage(room.id, clean);
     setMessageText('');
     setInputError('');
     setActiveView('grid');

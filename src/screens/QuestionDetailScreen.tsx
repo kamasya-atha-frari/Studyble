@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   FlatList,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   SafeAreaView,
   StyleSheet,
@@ -44,7 +46,7 @@ export function QuestionDetailScreen({
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.container}>
           <Pressable style={styles.backBtn} onPress={onBack}>
-            <Text style={styles.backText}>← Back to Q&A</Text>
+            <Text style={styles.backText}>← Back to Peer Q&A</Text>
           </Pressable>
           <EmptyStateBox
             title="Question not found"
@@ -55,12 +57,11 @@ export function QuestionDetailScreen({
     );
   }
 
-  const hasAnyVerifiedAnswer =
-    Boolean(question.verified) ||
-    question.answers.some(
-      (a) => Boolean(a.verified) || (a.verifiedBy?.length ?? 0) > 0
-    );
-  const isQuestionLocked = question.answers.length >= 1 || hasAnyVerifiedAnswer;
+  const originRoom = question.roomTitle || question.topic || 'General';
+  const askerName = question.author || 'Student Member';
+  const hasDetail =
+    Boolean(question.detail?.trim()) &&
+    question.detail.trim() !== question.title.trim();
 
   const handleReply = () => {
     const clean = answerText.trim();
@@ -90,118 +91,135 @@ export function QuestionDetailScreen({
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
-        <Pressable style={styles.backBtn} onPress={onBack}>
-          <Text style={styles.backText}>← Back to Q&A</Text>
-        </Pressable>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.container}>
+          <Pressable style={styles.backBtn} onPress={onBack}>
+            <Text style={styles.backText}>← Back to Peer Q&A</Text>
+          </Pressable>
 
-        <SectionCard style={styles.mainCard}>
-          <View style={styles.topRow}>
-            <Text style={styles.topic}>{question.topic}</Text>
-            {isQuestionLocked ? (
-              <View style={styles.lockedPill}>
-                <Text style={styles.lockedPillText}>
-                  {hasAnyVerifiedAnswer
-                    ? '✓ Verified · Ask locked'
-                    : 'Answered · Ask locked'}
+          <SectionCard style={styles.mainCard}>
+            <View style={styles.topRow}>
+              <View style={styles.roomBadge}>
+                <Text style={styles.roomBadgeText} numberOfLines={1}>
+                  {originRoom}
                 </Text>
               </View>
+              {question.createdAt ? (
+                <Text style={styles.time}>{question.createdAt}</Text>
+              ) : null}
+            </View>
+
+            <Text style={styles.askerLine}>Asked by {askerName}</Text>
+            <Text style={styles.title}>{question.title}</Text>
+            {hasDetail ? (
+              <Text style={styles.detail}>{question.detail}</Text>
             ) : null}
-          </View>
-          <Text style={styles.title}>{question.title}</Text>
-          <Text style={styles.detail}>{question.detail}</Text>
-          <Text style={styles.meta}>
-            {question.votes} upvotes · {question.answers.length} answers
-          </Text>
-        </SectionCard>
+            <Text style={styles.meta}>
+              {question.answers.length}{' '}
+              {question.answers.length === 1 ? 'answer' : 'answers'}
+            </Text>
+          </SectionCard>
 
-        <Text style={styles.sectionHeading}>Answers</Text>
+          <Text style={styles.sectionHeading}>Answers</Text>
 
-        {verifyNotice ? (
-          <Text style={styles.verifyNotice}>{verifyNotice}</Text>
-        ) : null}
+          {verifyNotice ? (
+            <Text style={styles.verifyNotice}>{verifyNotice}</Text>
+          ) : null}
 
-        <FlatList
-          data={question.answers}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          ListEmptyComponent={
-            <EmptyStateBox
-              title="No answers yet"
-              subtitle="Share a clear explanation below so peers can verify it."
-            />
-          }
-          renderItem={({ item }) => {
-            const itemKey = `qna:${question.id}:${item.id}`;
-            const hasVerifiedBySelf =
-              verifiedItemIds.includes(itemKey) ||
-              Boolean(item.verifiedBy?.includes(studentName));
-            const isVerified = Boolean(item.verified) || hasVerifiedBySelf;
+          <FlatList
+            data={question.answers}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.listContent}
+            showsVerticalScrollIndicator={false}
+            ListEmptyComponent={
+              <EmptyStateBox
+                title="No answers yet"
+                subtitle="Be the first to share a clear answer below."
+              />
+            }
+            renderItem={({ item }) => {
+              const itemKey = `qna:${question.id}:${item.id}`;
+              const hasVerifiedBySelf =
+                verifiedItemIds.includes(itemKey) ||
+                Boolean(item.verifiedBy?.includes(studentName));
+              const isVerified = Boolean(item.verified) || hasVerifiedBySelf;
 
-            return (
-              <SectionCard
-                style={[styles.answerCard, isVerified && styles.answerCardVerified]}
-              >
-                <View style={styles.answerHeader}>
-                  <Text style={styles.author}>{item.author}</Text>
-                  <Text style={styles.time}>{item.createdAt}</Text>
-                </View>
-                <Text style={styles.answerBody}>{item.body}</Text>
+              return (
+                <SectionCard
+                  style={[
+                    styles.answerCard,
+                    isVerified && styles.answerCardVerified,
+                  ]}
+                >
+                  <View style={styles.answerHeader}>
+                    <Text style={styles.author}>{item.author}</Text>
+                    <Text style={styles.time}>{item.createdAt}</Text>
+                  </View>
+                  <Text style={styles.answerBody}>{item.body}</Text>
 
-                <View style={styles.answerFooter}>
-                  {isVerified ? (
-                    <View style={styles.verifiedTag}>
-                      <Text style={styles.verifiedTagText}>✓ Verified</Text>
-                    </View>
-                  ) : (
-                    <View />
-                  )}
+                  <View style={styles.answerFooter}>
+                    {isVerified ? (
+                      <View style={styles.verifiedTag}>
+                        <Text style={styles.verifiedTagText}>✓ Verified</Text>
+                      </View>
+                    ) : (
+                      <View />
+                    )}
 
-                  <Pressable
-                    style={[
-                      styles.verifyBtn,
-                      hasVerifiedBySelf && styles.verifyBtnDisabled,
-                    ]}
-                    onPress={() => handleVerify(item.id)}
-                    disabled={hasVerifiedBySelf}
-                  >
-                    <Text
+                    <Pressable
                       style={[
-                        styles.verifyBtnText,
-                        hasVerifiedBySelf && styles.verifyBtnTextDisabled,
+                        styles.verifyBtn,
+                        hasVerifiedBySelf && styles.verifyBtnDisabled,
                       ]}
+                      onPress={() => handleVerify(item.id)}
+                      disabled={hasVerifiedBySelf}
                     >
-                      {hasVerifiedBySelf ? 'Verified ✓' : 'Verify Answer'}
-                    </Text>
-                  </Pressable>
-                </View>
-              </SectionCard>
-            );
-          }}
-        />
-
-        <SectionCard style={styles.replyBox}>
-          <TextInput
-            style={styles.input}
-            placeholder="Write a clear, helpful answer..."
-            placeholderTextColor={COLORS.textMuted}
-            value={answerText}
-            onChangeText={(text) => {
-              setAnswerText(text);
-              if (errorMsg) setErrorMsg('');
+                      <Text
+                        style={[
+                          styles.verifyBtnText,
+                          hasVerifiedBySelf && styles.verifyBtnTextDisabled,
+                        ]}
+                      >
+                        {hasVerifiedBySelf ? 'Verified ✓' : 'Verify Answer'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </SectionCard>
+              );
             }}
           />
-          <Pressable style={styles.sendBtn} onPress={handleReply}>
-            <Text style={styles.sendBtnText}>Reply</Text>
-          </Pressable>
-        </SectionCard>
-        {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
-      </View>
+
+          <SectionCard style={styles.replyBox}>
+            <TextInput
+              style={styles.input}
+              placeholder="Write a clear, helpful answer..."
+              placeholderTextColor={COLORS.textMuted}
+              value={answerText}
+              onChangeText={(text) => {
+                setAnswerText(text);
+                if (errorMsg) setErrorMsg('');
+              }}
+              returnKeyType="send"
+              onSubmitEditing={handleReply}
+            />
+            <Pressable style={styles.sendBtn} onPress={handleReply}>
+              <Text style={styles.sendBtnText}>Reply</Text>
+            </Pressable>
+          </SectionCard>
+          {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.cream,
@@ -232,28 +250,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  topic: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.coral,
-  },
-  lockedPill: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  roomBadge: {
+    flexShrink: 1,
+    backgroundColor: COLORS.sageSoft,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
     borderRadius: 999,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
   },
-  lockedPillText: {
-    fontSize: 10,
+  roomBadgeText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: COLORS.sage,
+  },
+  askerLine: {
+    fontSize: 12.5,
     fontWeight: '700',
-    color: COLORS.textMuted,
+    color: COLORS.navy,
   },
   title: {
     fontSize: 18,
     fontWeight: '800',
     color: COLORS.textPrimary,
+    lineHeight: 24,
   },
   detail: {
     fontSize: 14,
@@ -262,9 +280,9 @@ const styles = StyleSheet.create({
   },
   meta: {
     fontSize: 12,
-    fontWeight: '600',
-    color: COLORS.navy,
-    marginTop: 4,
+    fontWeight: '700',
+    color: COLORS.textMuted,
+    marginTop: 2,
   },
   sectionHeading: {
     fontSize: 15,
@@ -292,6 +310,7 @@ const styles = StyleSheet.create({
   answerHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
   },
   author: {
     fontSize: 13,
