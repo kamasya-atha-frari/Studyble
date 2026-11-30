@@ -22,6 +22,10 @@ import {
 } from './src/components/BreakAlarmOverlay';
 import { BreakGameModal } from './src/components/BreakGameModal';
 import { LiveRoomScreen } from './src/screens/LiveRoomScreen';
+import {
+  OnboardingFlowScreen,
+  OnboardingStep,
+} from './src/screens/OnboardingFlowScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { QnAScreen } from './src/screens/QnAScreen';
 import { QuestionDetailScreen } from './src/screens/QuestionDetailScreen';
@@ -31,13 +35,16 @@ import {
   INITIAL_QUESTIONS,
   INITIAL_ROOMS,
   VERIFIED_VOTE_THRESHOLD,
+  ensureRoomsForAcademicProfile,
   loadBreakEndAtMs,
+  loadSavedAccounts,
   loadStudybleData,
   resetStudybleData,
   saveBreakEndAtMs,
   saveProfile,
   saveQuestions,
   saveRooms,
+  saveSavedAccounts,
 } from './src/storage/storage';
 import { COLORS } from './src/theme/tokens';
 import {
@@ -48,6 +55,7 @@ import {
   LiveMessageKind,
   LiveVoteChoice,
   QuestionItem,
+  SavedAccount,
   StudyMode,
   StudyProfileState,
   StudyRoom,
@@ -155,6 +163,9 @@ export default function App() {
   const [rooms, setRooms] = useState<StudyRoom[]>(INITIAL_ROOMS);
   const [questions, setQuestions] = useState<QuestionItem[]>(INITIAL_QUESTIONS);
   const [profile, setProfile] = useState<StudyProfileState>(INITIAL_PROFILE);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([]);
+  const [onboardingInitialStep, setOnboardingInitialStep] =
+    useState<OnboardingStep>('splash');
 
   // Unified Peer Q&A list: persisted questions + any live-room questions not yet materialized
   const unifiedQuestions = useMemo<QuestionItem[]>(() => {
@@ -215,13 +226,15 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [data, persistedBreakEndAtMs] = await Promise.all([
+      const [data, persistedBreakEndAtMs, loadedAccounts] = await Promise.all([
         loadStudybleData(),
         loadBreakEndAtMs(),
+        loadSavedAccounts(),
       ]);
       if (!active) return;
       setRooms(data.rooms);
       setQuestions(data.questions);
+      setSavedAccounts(loadedAccounts);
       // Always start with camera OFF ('avatar') on app startup
       const loadedProfile: StudyProfileState = {
         ...data.profile,
@@ -1264,8 +1277,204 @@ export default function App() {
       setIsAlarmFinished(false);
       setSecondsLeft(clamped * 60);
     }
+    const mergedProfile: StudyProfileState = {
+      ...profileRef.current,
+      ...next,
+    };
+    profileRef.current = mergedProfile;
+    setProfile(mergedProfile);
+    void saveProfile(mergedProfile);
+
+    if (
+      next.jurusan !== undefined ||
+      next.courses !== undefined ||
+      next.interests !== undefined
+    ) {
+      setRooms((prev) => {
+        const synced = ensureRoomsForAcademicProfile(prev, {
+          jurusan: mergedProfile.jurusan,
+          courses: mergedProfile.courses,
+          interests: mergedProfile.interests,
+        });
+        roomsRef.current = synced;
+        void saveRooms(synced);
+        return synced;
+      });
+    }
+  }, []);
+
+  const handleSaveAccountCredentials = useCallback(
+    ({
+      email,
+      password,
+      studentName,
+    }: {
+      email: string;
+      password: string;
+      studentName: string;
+    }) => {
+      const normalizedEmail = email.trim().toLowerCase();
+      setSavedAccounts((prev) => {
+        const exists = prev.some((acc) => acc.email === normalizedEmail);
+        const nextEntry: SavedAccount = {
+          email: normalizedEmail,
+          password,
+          studentName: studentName.trim(),
+          provider: 'google',
+          jurusan: profileRef.current.jurusan,
+          courses: profileRef.current.courses,
+          interests: profileRef.current.interests,
+          onboardingCompleted: false,
+        };
+        const updated = exists
+          ? prev.map((acc) =>
+              acc.email === normalizedEmail ? { ...acc, ...nextEntry } : acc
+            )
+          : [nextEntry, ...prev];
+        void saveSavedAccounts(updated);
+        return updated;
+      });
+    },
+    []
+  );
+
+  const handleCompleteAcademicSetup = useCallback(
+    ({
+      email,
+      studentName,
+      jurusan,
+      courses,
+      interests,
+    }: {
+      email: string;
+      studentName: string;
+      jurusan: string;
+      courses: string[];
+      interests: string[];
+    }) => {
+      const normalizedEmail = email.trim().toLowerCase();
+      const cleanName = studentName.trim() || INITIAL_PROFILE.studentName;
+
+      setSavedAccounts((prev) => {
+        const updated = prev.map((acc) =>
+          acc.email === normalizedEmail
+            ? {
+                ...acc,
+                studentName: cleanName,
+                jurusan,
+                courses,
+                interests,
+                onboardingCompleted: true,
+              }
+            : acc
+        );
+        void saveSavedAccounts(updated);
+        return updated;
+      });
+
+      setProfile((prev) => {
+        const updated: StudyProfileState = {
+          ...prev,
+          accountProvider: 'google',
+          accountEmail: normalizedEmail,
+          accountLabel: 'Google Account',
+          onboardingCompleted: true,
+          studentName: cleanName,
+          jurusan,
+          courses,
+          interests,
+          studyMode: 'avatar',
+        };
+        profileRef.current = updated;
+        void saveProfile(updated);
+        return updated;
+      });
+
+      // Automatically create/join live study rooms for the selected Major, Courses & Interests while keeping all rooms available
+      setRooms((prev) => {
+        const synced = ensureRoomsForAcademicProfile(prev, {
+          jurusan,
+          courses,
+          interests,
+        });
+        roomsRef.current = synced;
+        void saveRooms(synced);
+        return synced;
+      });
+    },
+    []
+  );
+
+  const handleLoginExistingAccount = useCallback((account: SavedAccount) => {
+    const nextMajor = account.jurusan || profileRef.current.jurusan;
+    const nextCourses =
+      account.courses.length > 0 ? account.courses : profileRef.current.courses;
+    const nextInterests =
+      account.interests.length > 0
+        ? account.interests
+        : profileRef.current.interests;
+
     setProfile((prev) => {
-      const updated = { ...prev, ...next };
+      const updated: StudyProfileState = {
+        ...prev,
+        accountProvider: account.provider,
+        accountEmail: account.email,
+        accountLabel:
+          account.provider === 'google' ? 'Google Account' : 'Guest Demo',
+        onboardingCompleted: true,
+        studentName: account.studentName,
+        jurusan: nextMajor,
+        courses: nextCourses,
+        interests: nextInterests,
+        studyMode: 'avatar',
+      };
+      profileRef.current = updated;
+      void saveProfile(updated);
+      return updated;
+    });
+
+    setRooms((prev) => {
+      const synced = ensureRoomsForAcademicProfile(prev, {
+        jurusan: nextMajor,
+        courses: nextCourses,
+        interests: nextInterests,
+      });
+      roomsRef.current = synced;
+      void saveRooms(synced);
+      return synced;
+    });
+  }, []);
+
+  const handleSignOutToGuest = useCallback(() => {
+    setOnboardingInitialStep('auth');
+    setProfile((prev) => {
+      const updated: StudyProfileState = {
+        ...prev,
+        accountProvider: 'guest',
+        accountEmail: '',
+        accountLabel: 'Guest Demo',
+        onboardingCompleted: false,
+        studentName: 'Guest Student',
+        studyMode: 'avatar',
+      };
+      profileRef.current = updated;
+      void saveProfile(updated);
+      return updated;
+    });
+  }, []);
+
+  const handleSignInAccount = useCallback((email: string, displayName: string) => {
+    const cleanEmail = email.trim() || INITIAL_PROFILE.accountEmail;
+    const cleanName = displayName.trim() || INITIAL_PROFILE.studentName;
+    setProfile((prev) => {
+      const updated: StudyProfileState = {
+        ...prev,
+        accountProvider: 'google',
+        accountEmail: cleanEmail,
+        accountLabel: 'Google Account',
+        studentName: cleanName,
+      };
+      profileRef.current = updated;
       void saveProfile(updated);
       return updated;
     });
@@ -1282,9 +1491,12 @@ export default function App() {
 
   const handleResetAll = useCallback(async () => {
     await resetStudybleData();
+    setOnboardingInitialStep('splash');
+    setSavedAccounts([]);
     setRooms(INITIAL_ROOMS);
     setQuestions(INITIAL_QUESTIONS);
     setProfile(INITIAL_PROFILE);
+    profileRef.current = INITIAL_PROFILE;
     setIsRunning(false);
     setIsAlarmFinished(false);
     setBreakCueCountdown(null);
@@ -1302,6 +1514,21 @@ export default function App() {
         <ActivityIndicator size="large" color={COLORS.coral} />
         <Text style={styles.loadingText}>Loading Studyble...</Text>
       </SafeAreaView>
+    );
+  }
+
+  if (!profile.onboardingCompleted) {
+    return (
+      <View style={styles.root}>
+        <StatusBar style="dark" />
+        <OnboardingFlowScreen
+          initialStep={onboardingInitialStep}
+          savedAccounts={savedAccounts}
+          onSaveAccountCredentials={handleSaveAccountCredentials}
+          onCompleteAcademicSetup={handleCompleteAcademicSetup}
+          onLoginExistingAccount={handleLoginExistingAccount}
+        />
+      </View>
     );
   }
 
@@ -1439,6 +1666,8 @@ export default function App() {
                 joinedRoomsCount={rooms.filter((r) => r.isJoined).length}
                 questionsCount={unifiedQuestions.length}
                 onUpdateProfile={handleUpdateProfile}
+                onSignOutToGuest={handleSignOutToGuest}
+                onSignInAccount={handleSignInAccount}
                 onUnlockBadge={handleUnlockBadge}
                 onResetAll={handleResetAll}
               />

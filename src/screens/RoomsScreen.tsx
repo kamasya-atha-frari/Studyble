@@ -218,10 +218,10 @@ export function RoomsScreen({
     setCreateError('');
   };
 
-  const filteredRooms = useMemo(
-    () => rooms.filter((room) => room.category === selectedCategory),
-    [rooms, selectedCategory]
-  );
+  const filteredRooms = useMemo(() => {
+    const matching = rooms.filter((room) => room.category === selectedCategory);
+    return [...matching].sort((a, b) => Number(b.isJoined) - Number(a.isJoined));
+  }, [rooms, selectedCategory]);
 
   const cardWidth = Math.max(
     148,
