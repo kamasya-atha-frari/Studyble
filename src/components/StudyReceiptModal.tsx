@@ -53,7 +53,7 @@ export function StudyReceiptModal({
       `Date: ${dateStamp}`,
       '------------------------------',
       `Student: ${profile.studentName}`,
-      `Major / Jurusan: ${profile.jurusan}`,
+      `Major: ${profile.jurusan}`,
       `Role & Level: ${progression.rankTitle} (Level ${progression.level})`,
       ...(roomTitle ? [`Room: ${roomTitle}`] : []),
       `Completed Focus: ${profile.completedFocusMinutes} min (${profile.completedSessions} sessions)`,
@@ -112,7 +112,7 @@ export function StudyReceiptModal({
                   <Text style={styles.kvValue}>{profile.studentName}</Text>
                 </View>
                 <View style={styles.kvRow}>
-                  <Text style={styles.kvLabel}>MAJOR / JURUSAN</Text>
+                  <Text style={styles.kvLabel}>MAJOR</Text>
                   <Text style={styles.kvValue}>{profile.jurusan}</Text>
                 </View>
                 <View style={styles.kvRow}>

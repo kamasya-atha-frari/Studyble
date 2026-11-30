@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  AccountProvider,
   ActiveLiveAnswer,
   ActiveLiveQuestion,
   AmbientChannelKey,
@@ -10,6 +11,7 @@ import {
   LiveVoteChoice,
   QuestionItem,
   RoomCategory,
+  SavedAccount,
   StudyMode,
   StudyParticipant,
   StudyProfileState,
@@ -22,6 +24,7 @@ const KEYS = {
   ROOMS: '@studyble_rooms_v5',
   QUESTIONS: '@studyble_questions_v5',
   PROFILE: '@studyble_profile_v5',
+  SAVED_ACCOUNTS: '@studyble_saved_accounts_v1',
   BREAK_END_AT: '@studyble_break_end_at_ms_v1',
 } as const;
 
@@ -369,7 +372,7 @@ export const INITIAL_ROOMS: StudyRoom[] = [
       {
         id: 'm-4',
         sender: 'Tari Wulandari',
-        text: 'Ada tips ringkas bedain definisi dan teorema saat persiapan ujian?',
+        text: 'Any quick tips for separating definitions from theorems during exam prep?',
         kind: 'question',
         votes: 4,
         hasVoted: false,
@@ -379,7 +382,7 @@ export const INITIAL_ROOMS: StudyRoom[] = [
       {
         id: 'm-5',
         sender: 'Fajar Nugroho',
-        text: 'Ikut blok fokus 50 menit sambil merangkum bab 3.',
+        text: 'Joining a 50-minute focus block while summarizing Chapter 3.',
         kind: 'chat',
         votes: 1,
         hasVoted: false,
@@ -563,25 +566,35 @@ export const INITIAL_ROOMS: StudyRoom[] = [
 export const INITIAL_QUESTIONS: QuestionItem[] = [
   {
     id: 'q-1',
-    title: 'Kapan paling tepat pakai useEffect vs useMemo di React Native?',
-    detail: 'Sering bingung membedakan efek samping dengan hasil kalkulasi turunan dari state.',
+    title: 'When should we use useEffect vs useMemo in React Native?',
+    detail: 'Sometimes it is tricky to separate side effects from derived calculations in state.',
     topic: 'Mobile Dev',
+    author: 'Nadia Kusuma',
+    roomId: 'room-3',
+    roomTitle: 'Data Structures & Algorithms',
+    createdAt: '18m ago',
+    createdAtMs: Date.now() - 18 * 60 * 1000,
     votes: 6,
     hasVoted: false,
     answers: [
       {
         id: 'a-1',
         author: 'Raka Pratama',
-        body: 'Pakai useMemo untuk menyimpan hasil perhitungan turunan yang berat; pakai useEffect untuk sinkronisasi efek samping seperti timer atau memuat data.',
+        body: 'Use useMemo to cache expensive derived values during render; use useEffect to synchronize with external side effects like timers, subscriptions, or storage.',
         createdAt: '10m ago',
       },
     ],
   },
   {
     id: 'q-2',
-    title: 'Cara menjaga fokus sesi belajar 25 menit tanpa terdistraksi?',
-    detail: 'Biasanya baru 10 menit sudah membuka notifikasi atau pindah aplikasi.',
+    title: 'How do you stay focused during a 25-minute Pomodoro without checking notifications?',
+    detail: 'Usually I get distracted around minute 10 and switch apps.',
     topic: 'Study Habit',
+    author: 'Dimas Arya',
+    roomId: 'room-2',
+    roomTitle: 'Quiet Library Desk',
+    createdAt: '32m ago',
+    createdAtMs: Date.now() - 32 * 60 * 1000,
     votes: 4,
     hasVoted: false,
     answers: [],
@@ -589,16 +602,22 @@ export const INITIAL_QUESTIONS: QuestionItem[] = [
 ];
 
 export const INITIAL_PROFILE: StudyProfileState = {
+  accountProvider: 'google',
+  accountEmail: 'student.member@studyble.edu',
+  accountLabel: 'Google Account',
+  onboardingCompleted: false,
   studentName: 'Student Member',
-  jurusan: 'Manajemen Sistem Informasi',
-  goal: 'Selesaikan 2 sesi fokus & rangkum catatan kuliah hari ini',
+  jurusan: 'Information Systems Management',
+  courses: ['Statistics', 'Data Structures', 'Calculus II'],
+  interests: ['Study Habits', 'UI Design', 'Reading'],
+  goal: 'Finish 2 focus sessions & summarize lecture notes today',
   points: 12,
   completedSessions: 3,
   completedFocusMinutes: 75,
   defaultFocusMinutes: 25,
   studyMode: 'avatar',
   privateChatEnabled: false,
-  privateChatMotif: 'Siap bantu soal Statistik & Matematika dasar',
+  privateChatMotif: 'Ready to help with Statistics & Math fundamentals',
   specialistBadges: [],
   privateChatCooldowns: {},
   dailyVerifiedDate: '',
@@ -606,6 +625,45 @@ export const INITIAL_PROFILE: StudyProfileState = {
   verifiedItemIds: [],
   ambientMixer: INITIAL_AMBIENT_MIXER,
 };
+
+const LEGACY_ACADEMIC_TO_ENGLISH: Record<string, string> = {
+  'manajemen sistem informasi': 'Information Systems Management',
+  'teknik informatika': 'Computer Science',
+  'ekonomi & bisnis': 'Economics & Business',
+  psikologi: 'Psychology',
+  'matematika & statistika': 'Mathematics & Statistics',
+  'desain komunikasi visual': 'Visual Communication Design',
+  ekonomi: 'Economics',
+  manajemen: 'Management',
+  matematika: 'Mathematics',
+  statistik: 'Statistics',
+  'basis data': 'Database Systems',
+  'sistem basis data': 'Database Systems',
+  pemrograman: 'Programming',
+  'algoritma & struktur data': 'Data Structures & Algorithms',
+  'analisis bisnis': 'Business Analysis',
+  'jaringan komputer': 'Computer Networks',
+  'sistem operasi': 'Operating Systems',
+  'pengembangan mobile': 'Mobile Development',
+  akuntansi: 'Accounting',
+  'keuangan korporat': 'Corporate Finance',
+  'psikologi kognitif': 'Cognitive Psychology',
+  'metodologi penelitian': 'Research Methods',
+  'psikologi pendidikan': 'Educational Psychology',
+  'psikologi sosial': 'Social Psychology',
+  'kalkulus ii': 'Calculus II',
+  'aljabar linear': 'Linear Algebra',
+  probabilitas: 'Probability',
+  tipografi: 'Typography',
+  'ilustrasi digital': 'Digital Illustration',
+  'sejarah seni': 'Art History',
+};
+
+function translateLegacyAcademicName(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return trimmed;
+  return LEGACY_ACADEMIC_TO_ENGLISH[trimmed.toLowerCase()] ?? trimmed;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -848,7 +906,7 @@ function normalizeRooms(raw: unknown): StudyRoom[] {
 
     parsed.push({
       id: item.id,
-      title: item.title,
+      title: translateLegacyAcademicName(item.title),
       category,
       coverImageUrl:
         typeof item.coverImageUrl === 'string' && item.coverImageUrl.trim()
@@ -950,15 +1008,53 @@ function normalizeProfile(raw: unknown): StudyProfileState {
       ? Math.max(0, Math.floor(raw.completedFocusMinutes))
       : completedSessions * 25;
 
+  const accountProvider: AccountProvider =
+    raw.accountProvider === 'guest' || raw.accountProvider === 'google'
+      ? raw.accountProvider
+      : INITIAL_PROFILE.accountProvider;
+
+  const normalizeStringList = (
+    value: unknown,
+    fallback: string[]
+  ): string[] => {
+    if (!Array.isArray(value)) return fallback;
+    return Array.from(
+      new Set(
+        value
+          .filter((item): item is string => typeof item === 'string')
+          .map((item) => item.trim())
+          .filter((item) => item.length > 0)
+      )
+    );
+  };
+
   return {
+    accountProvider,
+    accountEmail:
+      typeof raw.accountEmail === 'string'
+        ? raw.accountEmail.trim()
+        : accountProvider === 'guest'
+        ? ''
+        : INITIAL_PROFILE.accountEmail,
+    accountLabel:
+      typeof raw.accountLabel === 'string' && raw.accountLabel.trim()
+        ? raw.accountLabel.trim()
+        : accountProvider === 'guest'
+        ? 'Guest Demo'
+        : INITIAL_PROFILE.accountLabel,
+    onboardingCompleted: Boolean(raw.onboardingCompleted),
     studentName:
       typeof raw.studentName === 'string' && raw.studentName.trim()
         ? raw.studentName.trim()
         : INITIAL_PROFILE.studentName,
     jurusan:
       typeof raw.jurusan === 'string' && raw.jurusan.trim()
-        ? raw.jurusan.trim()
+        ? translateLegacyAcademicName(raw.jurusan)
         : INITIAL_PROFILE.jurusan,
+    courses: normalizeStringList(raw.courses, INITIAL_PROFILE.courses).map(
+      translateLegacyAcademicName
+    ),
+    interests: normalizeStringList(raw.interests, INITIAL_PROFILE.interests),
     goal:
       typeof raw.goal === 'string' && raw.goal.trim()
         ? raw.goal.trim()
@@ -1085,12 +1181,252 @@ export async function saveBreakEndAtMs(endAtMs: number | null): Promise<void> {
   }
 }
 
+function normalizeSavedAccounts(raw: unknown): SavedAccount[] {
+  if (!Array.isArray(raw)) return [];
+  const list: SavedAccount[] = [];
+  const seenEmails = new Set<string>();
+
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const email =
+      typeof item.email === 'string' ? item.email.trim().toLowerCase() : '';
+    const password = typeof item.password === 'string' ? item.password : '';
+    if (!email || !password || seenEmails.has(email)) continue;
+    seenEmails.add(email);
+
+    const provider: AccountProvider =
+      item.provider === 'guest' || item.provider === 'google'
+        ? item.provider
+        : 'google';
+
+    const cleanStringArray = (val: unknown): string[] =>
+      Array.isArray(val)
+        ? Array.from(
+            new Set(
+              val
+                .filter((s): s is string => typeof s === 'string')
+                .map((s) => s.trim())
+                .filter((s) => s.length > 0)
+            )
+          )
+        : [];
+
+    list.push({
+      email,
+      password,
+      studentName:
+        typeof item.studentName === 'string' && item.studentName.trim()
+          ? item.studentName.trim()
+          : INITIAL_PROFILE.studentName,
+      provider,
+      jurusan:
+        typeof item.jurusan === 'string' && item.jurusan.trim()
+          ? translateLegacyAcademicName(item.jurusan)
+          : INITIAL_PROFILE.jurusan,
+      courses: cleanStringArray(item.courses).map(translateLegacyAcademicName),
+      interests: cleanStringArray(item.interests),
+      onboardingCompleted: Boolean(item.onboardingCompleted),
+    });
+  }
+
+  return list;
+}
+
+export async function loadSavedAccounts(): Promise<SavedAccount[]> {
+  try {
+    const raw = await AsyncStorage.getItem(KEYS.SAVED_ACCOUNTS);
+    return raw ? normalizeSavedAccounts(JSON.parse(raw)) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSavedAccounts(accounts: SavedAccount[]): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEYS.SAVED_ACCOUNTS, JSON.stringify(accounts));
+  } catch {
+    // Keep UI responsive if device storage write fails
+  }
+}
+
+const GENERATED_COVER_BY_CATEGORY: Record<RoomCategory, ReadonlyArray<string>> = {
+  General: [
+    'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
+  ],
+  Major: [
+    'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=700&q=80',
+    'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=700&q=80',
+    'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=700&q=80',
+  ],
+  Course: [
+    'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=700&q=80',
+    'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
+    'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
+  ],
+  Interest: [
+    'https://images.unsplash.com/photo-1513475382585-d06e58bcb0e0?auto=format&fit=crop&w=700&q=80',
+    'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=700&q=80',
+    'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=700&q=80',
+    'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=700&q=80',
+  ],
+};
+
+function slugifyRoomKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 36);
+}
+
+function hashTitleIndex(value: string, modulo: number): number {
+  let hash = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    hash = (hash * 31 + value.charCodeAt(i)) % 100000;
+  }
+  return modulo > 0 ? hash % modulo : 0;
+}
+
+function buildStarterPeersForRoom(
+  title: string,
+  category: RoomCategory
+): StudyParticipant[] {
+  const slug = slugifyRoomKey(title) || 'room';
+  const topicGoal =
+    category === 'Interest'
+      ? `Exploring ${title} together`
+      : `Reviewing ${title} practice notes`;
+
+  return [
+    {
+      id: `peer-${slug}-1`,
+      name: 'Nadia Putri',
+      studyMode: 'desk',
+      level: 8,
+      points: 84,
+      weeklyHelpfulCount: 11,
+      specialistBadge: 'Pro at Statistics',
+      currentGoal: topicGoal,
+      privateChatEnabled: true,
+      privateChatMotif: `Happy to discuss ${title} questions`,
+      avatarEmoji: '🦊',
+    },
+    {
+      id: `peer-${slug}-2`,
+      name: 'Raka Pratama',
+      studyMode: 'avatar',
+      level: 5,
+      points: 52,
+      weeklyHelpfulCount: 6,
+      currentGoal: `25-minute focus sprint on ${title}`,
+      privateChatEnabled: true,
+      privateChatMotif: `Open for ${title} study check-ins`,
+      avatarEmoji: '🦉',
+    },
+    {
+      id: `peer-${slug}-3`,
+      name: 'Hana Salma',
+      studyMode: 'face',
+      level: 4,
+      points: 41,
+      weeklyHelpfulCount: 4,
+      currentGoal: `Organizing ${title} summary sheet`,
+      privateChatEnabled: false,
+      avatarEmoji: '🐻',
+    },
+  ];
+}
+
+export function ensureRoomsForAcademicProfile(
+  existingRooms: StudyRoom[],
+  selections: {
+    jurusan: string;
+    courses: string[];
+    interests: string[];
+  }
+): StudyRoom[] {
+  const targets: Array<{ title: string; category: RoomCategory }> = [];
+
+  const pushTarget = (rawTitle: string, category: RoomCategory) => {
+    const clean = rawTitle.trim();
+    if (!clean) return;
+    const duplicate = targets.some(
+      (t) =>
+        t.category === category &&
+        t.title.toLowerCase() === clean.toLowerCase()
+    );
+    if (!duplicate) {
+      targets.push({ title: clean, category });
+    }
+  };
+
+  pushTarget(selections.jurusan, 'Major');
+  for (const course of selections.courses) {
+    pushTarget(course, 'Course');
+  }
+  for (const interest of selections.interests) {
+    pushTarget(interest, 'Interest');
+  }
+
+  const nextRooms: StudyRoom[] = existingRooms.map((room) => ({ ...room }));
+  const newlyCreated: StudyRoom[] = [];
+
+  for (const target of targets) {
+    const existingIndex = nextRooms.findIndex(
+      (room) =>
+        room.category === target.category &&
+        room.title.trim().toLowerCase() === target.title.toLowerCase()
+    );
+
+    if (existingIndex >= 0) {
+      const current = nextRooms[existingIndex];
+      if (!current.isJoined) {
+        nextRooms[existingIndex] = {
+          ...current,
+          isJoined: true,
+          activeStudents: current.activeStudents + 1,
+        };
+      }
+      continue;
+    }
+
+    const slug = slugifyRoomKey(target.title) || `custom-${newlyCreated.length + 1}`;
+    const candidateId = `room-${target.category.toLowerCase()}-${slug}`;
+    const idExists =
+      nextRooms.some((r) => r.id === candidateId) ||
+      newlyCreated.some((r) => r.id === candidateId);
+    const uniqueId = idExists
+      ? `${candidateId}-${Date.now()}-${newlyCreated.length}`
+      : candidateId;
+
+    const covers = GENERATED_COVER_BY_CATEGORY[target.category];
+    const coverImageUrl = covers[hashTitleIndex(target.title, covers.length)];
+    const starterPeers = buildStarterPeersForRoom(target.title, target.category);
+
+    newlyCreated.push({
+      id: uniqueId,
+      title: target.title,
+      category: target.category,
+      coverImageUrl,
+      activeStudents: starterPeers.length + 1,
+      focusMinutes: 25,
+      isJoined: true,
+      participants: starterPeers,
+      messages: [],
+    });
+  }
+
+  return [...newlyCreated, ...nextRooms];
+}
+
 export async function resetStudybleData(): Promise<void> {
   try {
     await Promise.all([
       AsyncStorage.setItem(KEYS.ROOMS, JSON.stringify(INITIAL_ROOMS)),
       AsyncStorage.setItem(KEYS.QUESTIONS, JSON.stringify(INITIAL_QUESTIONS)),
       AsyncStorage.setItem(KEYS.PROFILE, JSON.stringify(INITIAL_PROFILE)),
+      AsyncStorage.setItem(KEYS.SAVED_ACCOUNTS, JSON.stringify([])),
       AsyncStorage.removeItem(KEYS.BREAK_END_AT),
     ]);
   } catch {

@@ -34,7 +34,9 @@ export interface ActiveLiveAnswer {
 
 export type StudyMode = 'avatar' | 'desk' | 'face' | 'screen';
 
-export type RankTitle = 'Pelajar' | 'Helper' | 'Pro Helper';
+export type AccountProvider = 'google' | 'guest';
+
+export type RankTitle = 'Learner' | 'Helper' | 'Pro Helper';
 
 export type AmbientChannelKey = 'rain' | 'keyboard' | 'paper' | 'cafe';
 
@@ -107,15 +109,39 @@ export interface QuestionItem {
   title: string;
   detail: string;
   topic: string;
+  author?: string;
+  roomId?: string;
+  roomTitle?: string;
+  createdAt?: string;
+  createdAtMs?: number;
   votes: number;
   hasVoted: boolean;
   verified?: boolean;
+  status?: 'accepted' | 'discarded';
+  resolutionNote?: string;
   answers: AnswerItem[];
 }
 
+export interface SavedAccount {
+  email: string;
+  password: string;
+  studentName: string;
+  provider: AccountProvider;
+  jurusan: string;
+  courses: string[];
+  interests: string[];
+  onboardingCompleted: boolean;
+}
+
 export interface StudyProfileState {
+  accountProvider: AccountProvider;
+  accountEmail: string;
+  accountLabel: string;
+  onboardingCompleted: boolean;
   studentName: string;
   jurusan: string;
+  courses: string[];
+  interests: string[];
   goal: string;
   points: number;
   completedSessions: number;

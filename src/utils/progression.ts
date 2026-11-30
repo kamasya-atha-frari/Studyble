@@ -57,7 +57,7 @@ export interface ProgressionInfo {
 /**
  * Level formula:
  * - Every 10 points = +1 Level (0-9 pts -> Lv 0, 10-19 pts -> Lv 1, etc.)
- * - 0-9 pts: Pelajar
+ * - 0-9 pts: Learner
  * - 10-100 pts (up to 109 pts): Helper
  * - 110+ pts: Pro Helper
  */
@@ -68,7 +68,7 @@ export function getProgressionInfo(rawPoints: number): ProgressionInfo {
   const pointsToNextLevel = POINTS_PER_LEVEL - pointsInCurrentLevel;
   const progressPercent = (pointsInCurrentLevel / POINTS_PER_LEVEL) * 100;
 
-  let rankTitle: RankTitle = 'Pelajar';
+  let rankTitle: RankTitle = 'Learner';
   let nextRankHint = `${Math.max(0, 10 - points)} pts to reach Helper`;
 
   if (points >= 110) {
