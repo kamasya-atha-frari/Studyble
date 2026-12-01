@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { getAudioEngineStatus } from '../audio/ambientAudioEngine';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { AmbientChannelKey, AmbientMixerState } from '../types/studyble';
 
 interface AmbientMixerBarProps {
@@ -306,13 +306,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   statusLine: {
     fontSize: 11,
     color: COLORS.sage,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
   },
   collapseBtn: {
     paddingHorizontal: 10,
@@ -324,7 +324,7 @@ const styles = StyleSheet.create({
   },
   collapseBtnText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   engineNoteBox: {
@@ -337,6 +337,7 @@ const styles = StyleSheet.create({
   },
   engineNoteText: {
     fontSize: 11,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 15,
   },
@@ -355,20 +356,22 @@ const styles = StyleSheet.create({
   },
   presetText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   muteChip: {
     marginLeft: 'auto',
-    backgroundColor: COLORS.coralSoft,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
   },
   muteChipText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.coral,
+    fontFamily: FONTS.bold,
+    color: COLORS.accentText,
   },
   channelList: {
     gap: 8,
@@ -389,16 +392,16 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   channelToggleActive: {
-    backgroundColor: COLORS.sage,
-    borderColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderColor: COLORS.butterYellowBorder,
   },
   channelToggleText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   channelToggleTextActive: {
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   levelControls: {
     flex: 1,
@@ -418,7 +421,7 @@ const styles = StyleSheet.create({
   },
   stepBtnText: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     lineHeight: 16,
   },
@@ -438,7 +441,7 @@ const styles = StyleSheet.create({
   },
   sliderFill: {
     height: '100%',
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
     borderRadius: 999,
   },
   sliderThumb: {
@@ -451,14 +454,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   sliderThumbActive: {
-    borderColor: COLORS.coral,
-    backgroundColor: COLORS.surface,
+    borderColor: COLORS.navy,
+    backgroundColor: COLORS.butterYellow,
   },
   percentText: {
     width: 34,
     textAlign: 'right',
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.textMuted,
   },
 });

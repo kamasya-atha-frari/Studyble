@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { StudyParticipant } from '../types/studyble';
 import {
   DAILY_VERIFIED_LIMIT_LOW_LEVEL,
@@ -397,12 +397,12 @@ const styles = StyleSheet.create({
   },
   peerName: {
     fontSize: 17,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   badgeText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
   },
   closeBtn: {
@@ -415,7 +415,7 @@ const styles = StyleSheet.create({
   },
   closeBtnText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   messageList: {
@@ -449,7 +449,7 @@ const styles = StyleSheet.create({
   },
   bubbleSender: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   bubbleSenderSelf: {
@@ -457,12 +457,13 @@ const styles = StyleSheet.create({
   },
   askTag: {
     fontSize: 9,
-    fontWeight: '800',
-    color: COLORS.coral,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.butterYellow,
     textTransform: 'uppercase',
   },
   bubbleText: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
     lineHeight: 18,
   },
@@ -489,7 +490,7 @@ const styles = StyleSheet.create({
   },
   markCorrectText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   markCorrectTextActive: {
@@ -510,12 +511,12 @@ const styles = StyleSheet.create({
   },
   completeBtnText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.surface,
   },
   feedbackText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
   },
   modeRow: {
@@ -531,8 +532,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   modeChipActive: {
-    backgroundColor: COLORS.navy,
-    borderColor: COLORS.navy,
+    backgroundColor: COLORS.butterYellow,
+    borderColor: COLORS.butterYellowBorder,
   },
   modeChipDisabled: {
     backgroundColor: COLORS.surfaceSoft,
@@ -541,11 +542,11 @@ const styles = StyleSheet.create({
   },
   modeChipText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   modeChipTextActive: {
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   modeChipTextDisabled: {
     color: COLORS.textMuted,
@@ -563,22 +564,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
   },
   sendBtn: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 15,
     justifyContent: 'center',
     borderRadius: 10,
   },
   sendBtnText: {
-    color: COLORS.surface,
-    fontWeight: '700',
+    color: COLORS.accentText,
+    fontFamily: FONTS.extraBold,
     fontSize: 13,
   },
   errorText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.danger,
   },
 });

@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
 import { getProgressionInfo } from '../utils/progression';
 
@@ -225,20 +225,20 @@ const styles = StyleSheet.create({
   },
   brandMark: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     letterSpacing: 1.2,
     color: COLORS.sage,
   },
   receiptTitle: {
     fontSize: 21,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 1.5,
     color: COLORS.navy,
   },
   dateText: {
     fontSize: 11,
     color: COLORS.textMuted,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
   },
   dashedDivider: {
     borderBottomWidth: 1,
@@ -260,13 +260,13 @@ const styles = StyleSheet.create({
   },
   kvLabel: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     letterSpacing: 0.6,
     color: COLORS.textMuted,
   },
   kvValue: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
     textAlign: 'right',
     flexShrink: 1,
@@ -276,6 +276,7 @@ const styles = StyleSheet.create({
   },
   goalValue: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
     lineHeight: 18,
     backgroundColor: COLORS.surfaceSoft,
@@ -300,11 +301,12 @@ const styles = StyleSheet.create({
   },
   badgePillText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
   },
   mutedValue: {
     fontSize: 12,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     fontStyle: 'italic',
   },
@@ -315,13 +317,13 @@ const styles = StyleSheet.create({
   },
   totalLabel: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.8,
     color: COLORS.navy,
   },
   totalValue: {
     fontSize: 20,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   stampContainer: {
@@ -330,7 +332,8 @@ const styles = StyleSheet.create({
   },
   stampBox: {
     borderWidth: 2,
-    borderColor: COLORS.coral,
+    borderColor: COLORS.butterYellowBorder,
+    backgroundColor: COLORS.butterYellowSoft,
     borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 4,
@@ -338,19 +341,20 @@ const styles = StyleSheet.create({
   },
   stampText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 1.4,
-    color: COLORS.coral,
+    color: COLORS.accentText,
   },
   footerQuote: {
     fontSize: 12,
+    fontFamily: FONTS.regular,
     fontStyle: 'italic',
     color: COLORS.textMuted,
     textAlign: 'center',
   },
   feedbackText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.cream,
     textAlign: 'center',
   },
@@ -360,15 +364,17 @@ const styles = StyleSheet.create({
   },
   shareBtn: {
     flex: 1,
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: 'center',
   },
   shareBtnText: {
     fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   closeBtn: {
     backgroundColor: COLORS.surface,
@@ -381,7 +387,7 @@ const styles = StyleSheet.create({
   },
   closeBtnText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
 });

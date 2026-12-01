@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { StudyMode, StudyParticipant } from '../types/studyble';
 
 const MAX_GOAL_LENGTH = 20;
@@ -47,8 +47,8 @@ const STUDY_MODE_META: Record<
     label: 'Screen',
     icon: '🖥️',
     stageBg: '#1E293B',
-    pillBg: COLORS.coral,
-    pillText: COLORS.surface,
+    pillBg: COLORS.butterYellow,
+    pillText: COLORS.accentText,
   },
 };
 
@@ -526,8 +526,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   currentUserCard: {
-    borderColor: COLORS.coral,
-    borderWidth: 1.5,
+    borderColor: COLORS.butterYellowBorder,
+    borderWidth: 2,
   },
   topContributorCard: {
     borderColor: COLORS.sage,
@@ -568,7 +568,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: '#0F172A',
     borderWidth: 1.5,
-    borderColor: COLORS.coral,
+    borderColor: COLORS.butterYellow,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,
@@ -582,9 +582,9 @@ const styles = StyleSheet.create({
   },
   screenShareLiveTag: {
     fontSize: 8.5,
-    fontWeight: '900',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.4,
-    color: COLORS.coral,
+    color: COLORS.butterYellow,
     textAlign: 'center',
   },
   screenShareLiveTagCompact: {
@@ -593,13 +593,14 @@ const styles = StyleSheet.create({
   },
   screenShareIcon: {
     fontSize: 22,
+    fontFamily: FONTS.regular,
   },
   screenShareIconCompact: {
     fontSize: 16,
   },
   screenShareSub: {
     fontSize: 9.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.cream,
     textAlign: 'center',
   },
@@ -670,7 +671,7 @@ const styles = StyleSheet.create({
   },
   modePillText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
   },
   modePillTextCompact: {
     fontSize: 8.5,
@@ -689,14 +690,16 @@ const styles = StyleSheet.create({
   },
   flipBtnText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.surface,
   },
   flipBtnTextCompact: {
     fontSize: 9,
   },
   topWeeklyPill: {
-    backgroundColor: COLORS.coralSoft,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 999,
@@ -707,8 +710,8 @@ const styles = StyleSheet.create({
   },
   topWeeklyText: {
     fontSize: 9,
-    fontWeight: '800',
-    color: COLORS.coral,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   topWeeklyTextCompact: {
     fontSize: 8.5,
@@ -725,7 +728,7 @@ const styles = StyleSheet.create({
   },
   permissionBtnText: {
     fontSize: 9.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.surface,
   },
   permissionBtnTextCompact: {
@@ -733,7 +736,7 @@ const styles = StyleSheet.create({
   },
   permissionDeniedText: {
     fontSize: 9.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.danger,
   },
   permissionDeniedTextCompact: {
@@ -760,7 +763,7 @@ const styles = StyleSheet.create({
   nameText: {
     flex: 1,
     fontSize: 12.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   nameTextCompact: {
@@ -768,7 +771,7 @@ const styles = StyleSheet.create({
   },
   levelInlineText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   levelInlineTextCompact: {
@@ -776,17 +779,19 @@ const styles = StyleSheet.create({
   },
   specialistInlineText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
   },
   goalOverlayText: {
     fontSize: 10.5,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 13,
   },
   goalOverlayTextFlex: {
     flex: 1,
     fontSize: 10.5,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 13,
   },
@@ -818,6 +823,7 @@ const styles = StyleSheet.create({
   },
   goalEditIcon: {
     fontSize: 10.5,
+    fontFamily: FONTS.regular,
   },
   goalEditIconCompact: {
     fontSize: 9,
@@ -836,6 +842,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 2,
     fontSize: 10,
+    fontFamily: FONTS.regular,
     color: COLORS.navy,
   },
   goalInputCompact: {
@@ -858,7 +865,7 @@ const styles = StyleSheet.create({
   },
   goalSaveBtnText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.surface,
   },
   goalSaveBtnTextCompact: {
@@ -866,12 +873,12 @@ const styles = StyleSheet.create({
   },
   askBtn: {
     width: '100%',
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
     paddingVertical: 7,
     paddingHorizontal: 8,
     alignItems: 'center',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(255, 253, 249, 0.2)',
+    borderTopColor: COLORS.butterYellowBorder,
   },
   askBtnCompact: {
     paddingVertical: 5,
@@ -883,8 +890,8 @@ const styles = StyleSheet.create({
   },
   askBtnText: {
     fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   askBtnTextCompact: {
     fontSize: 9.5,

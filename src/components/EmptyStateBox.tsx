@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 
 interface EmptyStateBoxProps {
   title: string;
@@ -41,12 +41,13 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textPrimary,
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     textAlign: 'center',
     lineHeight: 19,
@@ -62,7 +63,7 @@ const styles = StyleSheet.create({
   },
   actionBtnText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
   },
 });

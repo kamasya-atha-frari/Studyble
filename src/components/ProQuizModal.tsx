@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 
 interface QuizQuestion {
   id: string;
@@ -349,13 +349,13 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.9,
     color: COLORS.sage,
   },
   title: {
     fontSize: 19,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   closeBtn: {
@@ -368,7 +368,7 @@ const styles = StyleSheet.create({
   },
   closeBtnText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   body: {
@@ -379,6 +379,7 @@ const styles = StyleSheet.create({
   },
   introText: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 19,
   },
@@ -401,19 +402,20 @@ const styles = StyleSheet.create({
   },
   trackTitle: {
     fontSize: 15,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   trackStatus: {
     fontSize: 12,
-    fontWeight: '700',
-    color: COLORS.coral,
+    fontFamily: FONTS.bold,
+    color: COLORS.navy,
   },
   trackStatusDone: {
     color: COLORS.sage,
   },
   trackSubtitle: {
     fontSize: 12,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
   },
   questionBox: {
@@ -426,17 +428,17 @@ const styles = StyleSheet.create({
   },
   progressLabel: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
   },
   progressHint: {
     fontSize: 11,
     color: COLORS.textMuted,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
   },
   questionPrompt: {
     fontSize: 15,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
     lineHeight: 22,
   },
@@ -451,17 +453,17 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   optionItemSelected: {
-    backgroundColor: COLORS.sageSoft,
-    borderColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderColor: COLORS.butterYellowBorder,
   },
   optionText: {
     fontSize: 13,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.textPrimary,
   },
   optionTextSelected: {
-    color: COLORS.sage,
-    fontWeight: '700',
+    color: COLORS.accentText,
+    fontFamily: FONTS.bold,
   },
   quizFooter: {
     flexDirection: 'row',
@@ -474,21 +476,24 @@ const styles = StyleSheet.create({
   },
   backLinkText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   nextBtn: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 18,
     paddingVertical: 10,
     borderRadius: 10,
   },
   nextBtnDisabled: {
     backgroundColor: COLORS.border,
+    borderColor: COLORS.border,
   },
   nextBtnText: {
-    color: COLORS.surface,
-    fontWeight: '700',
+    color: COLORS.accentText,
+    fontFamily: FONTS.extraBold,
     fontSize: 13,
   },
   resultBox: {
@@ -502,20 +507,22 @@ const styles = StyleSheet.create({
   },
   resultEmoji: {
     fontSize: 34,
+    fontFamily: FONTS.regular,
   },
   resultTitle: {
     fontSize: 17,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     textAlign: 'center',
   },
   resultScore: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   resultHint: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     textAlign: 'center',
     lineHeight: 19,
@@ -535,7 +542,7 @@ const styles = StyleSheet.create({
   },
   retryBtnText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   doneBtn: {
@@ -546,7 +553,7 @@ const styles = StyleSheet.create({
   },
   doneBtnText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.surface,
   },
 });

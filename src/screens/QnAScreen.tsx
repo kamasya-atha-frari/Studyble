@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { EmptyStateBox } from '../components/EmptyStateBox';
 import { SectionCard } from '../components/SectionCard';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { QuestionItem } from '../types/studyble';
 
 interface QnAScreenProps {
@@ -164,11 +164,12 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 26,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   headerSubtitle: {
     fontSize: 13.5,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     marginBottom: 14,
   },
@@ -202,21 +203,25 @@ const styles = StyleSheet.create({
   },
   roomBadge: {
     flexShrink: 1,
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 10,
     paddingVertical: 3.5,
     borderRadius: 999,
   },
   roomBadgeDiscarded: {
     backgroundColor: '#D1D5DB',
+    borderColor: '#9CA3AF',
   },
   roomBadgeText: {
     fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.sage,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   timeText: {
     fontSize: 11,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
   },
   askerRow: {
@@ -228,7 +233,7 @@ const styles = StyleSheet.create({
   askerText: {
     flex: 1,
     fontSize: 12.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   acceptedPill: {
@@ -239,7 +244,7 @@ const styles = StyleSheet.create({
   },
   acceptedPillText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   discardedPill: {
@@ -250,12 +255,12 @@ const styles = StyleSheet.create({
   },
   discardedPillText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: '#4B5563',
   },
   questionTitle: {
     fontSize: 15.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textPrimary,
     lineHeight: 22,
   },
@@ -269,12 +274,12 @@ const styles = StyleSheet.create({
   },
   answerCountText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   openThreadText: {
     fontSize: 12.5,
-    fontWeight: '800',
-    color: COLORS.coral,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.navy,
   },
 });

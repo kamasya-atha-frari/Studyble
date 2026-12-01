@@ -15,7 +15,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
 import { SectionCard } from '../components/SectionCard';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { SavedAccount } from '../types/studyble';
 
 export type OnboardingStep =
@@ -793,7 +793,7 @@ export function OnboardingFlowScreen({
                 ]}
                 onPress={handleSubmitGoogleSignUp}
               >
-                <Text style={styles.primaryBtnText}>
+                <Text style={styles.primaryButterBtnText}>
                   Create Account & Continue →
                 </Text>
               </Pressable>
@@ -1081,13 +1081,15 @@ export function OnboardingFlowScreen({
 
             <Pressable
               style={({ pressed }) => [
-                styles.primaryNavyBtn,
+                styles.primaryButterBtn,
                 styles.finishBtn,
                 pressed && styles.btnPressed,
               ]}
               onPress={handleFinishAcademicSetup}
             >
-              <Text style={styles.primaryBtnText}>Enter Study Room →</Text>
+              <Text style={styles.primaryButterBtnText}>
+                Enter Study Room →
+              </Text>
             </Pressable>
           </SectionCard>
         </ScrollView>
@@ -1120,28 +1122,28 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   splashBadge: {
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.butterYellow,
     borderWidth: 1,
-    borderColor: COLORS.sage,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 14,
     paddingVertical: 5,
     borderRadius: 999,
   },
   splashBadgeText: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 1.4,
-    color: COLORS.sage,
+    color: COLORS.accentText,
   },
   splashWordmark: {
     fontSize: 48,
-    fontWeight: '900',
+    fontFamily: FONTS.extraBold,
     letterSpacing: -1.2,
     color: COLORS.navy,
   },
   splashTagline: {
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.textMuted,
     textAlign: 'center',
     maxWidth: 270,
@@ -1156,7 +1158,7 @@ const styles = StyleSheet.create({
   },
   splashContinueText: {
     fontSize: 13.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
   },
   scrollContent: {
@@ -1171,7 +1173,7 @@ const styles = StyleSheet.create({
   },
   backLinkText: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   brandHeader: {
@@ -1181,16 +1183,18 @@ const styles = StyleSheet.create({
   },
   brandWordmarkSmall: {
     fontSize: 20,
-    fontWeight: '900',
+    fontFamily: FONTS.extraBold,
     letterSpacing: -0.4,
     color: COLORS.sage,
   },
   stepPill: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 1,
-    color: COLORS.coral,
-    backgroundColor: COLORS.coralSoft,
+    color: COLORS.accentText,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 999,
@@ -1198,12 +1202,13 @@ const styles = StyleSheet.create({
   },
   pageTitle: {
     fontSize: 24,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     textAlign: 'center',
   },
   pageSubtitle: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     textAlign: 'center',
     lineHeight: 18,
@@ -1220,17 +1225,18 @@ const styles = StyleSheet.create({
   },
   sectionEyebrow: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.9,
     color: COLORS.sage,
   },
   selectionCountText: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COURSE_SELECTED_ORANGE,
   },
   helperText: {
     fontSize: 12.5,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 18,
   },
@@ -1250,18 +1256,20 @@ const styles = StyleSheet.create({
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   googleIconText: {
     fontSize: 13,
-    fontWeight: '900',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   googleBtnText: {
     fontSize: 14.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   demoGoogleChip: {
@@ -1273,16 +1281,16 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   demoGoogleChipActive: {
-    backgroundColor: COLORS.sageSoft,
-    borderColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderColor: COLORS.butterYellowBorder,
   },
   demoGoogleChipText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   demoGoogleChipTextActive: {
-    color: COLORS.sage,
+    color: COLORS.accentText,
   },
   dividerRow: {
     flexDirection: 'row',
@@ -1297,7 +1305,7 @@ const styles = StyleSheet.create({
   },
   dividerText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   savedQuickWrap: {
@@ -1305,7 +1313,7 @@ const styles = StyleSheet.create({
   },
   savedQuickLabel: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   savedAccountChip: {
@@ -1318,12 +1326,12 @@ const styles = StyleSheet.create({
   },
   savedAccountChipText: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
   },
   fieldLabel: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   input: {
@@ -1334,6 +1342,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
   },
   passwordInputRow: {
@@ -1365,12 +1374,12 @@ const styles = StyleSheet.create({
   },
   accountSummaryName: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   accountSummaryEmail: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.sage,
   },
   checklistWrap: {
@@ -1379,12 +1388,12 @@ const styles = StyleSheet.create({
   },
   checkItem: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.textMuted,
   },
   checkItemPassed: {
     color: COLORS.sage,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
   },
   pickerContainer: {
     backgroundColor: COLORS.cream,
@@ -1397,15 +1406,17 @@ const styles = StyleSheet.create({
     color: COLORS.navy,
   },
   selectedPreviewPill: {
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
   selectedPreviewText: {
     fontSize: 12.5,
-    fontWeight: '700',
-    color: COLORS.sage,
+    fontFamily: FONTS.bold,
+    color: COLORS.accentText,
   },
   courseButtonsGrid: {
     flexDirection: 'row',
@@ -1435,7 +1446,7 @@ const styles = StyleSheet.create({
   },
   courseButtonText: {
     fontSize: 13.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     textAlign: 'center',
   },
@@ -1456,16 +1467,16 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   selectChipCoralActive: {
-    backgroundColor: COURSE_SELECTED_ORANGE,
-    borderColor: COURSE_SELECTED_ORANGE,
+    backgroundColor: COLORS.butterYellow,
+    borderColor: COLORS.butterYellowBorder,
   },
   selectChipText: {
     fontSize: 12.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   selectChipTextActive: {
-    color: '#FFFFFF',
+    color: COLORS.accentText,
   },
   customInputRow: {
     flexDirection: 'row',
@@ -1484,7 +1495,7 @@ const styles = StyleSheet.create({
   },
   addChipBtnText: {
     fontSize: 12.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.surface,
   },
   primaryNavyBtn: {
@@ -1495,14 +1506,27 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   primaryCoralBtn: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: 'center',
     marginTop: 4,
   },
   primarySageBtn: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  primaryButterBtn: {
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     borderRadius: 12,
     paddingVertical: 13,
     alignItems: 'center',
@@ -1513,8 +1537,13 @@ const styles = StyleSheet.create({
   },
   primaryBtnText: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.surface,
+  },
+  primaryButterBtnText: {
+    fontSize: 14,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   btnPressed: {
     opacity: 0.9,
@@ -1522,7 +1551,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.danger,
   },
 });

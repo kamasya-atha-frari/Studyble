@@ -12,7 +12,7 @@ import {
 } from 'react-native';
 import { EmptyStateBox } from '../components/EmptyStateBox';
 import { SectionCard } from '../components/SectionCard';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { QuestionItem } from '../types/studyble';
 import {
   DAILY_VERIFIED_LIMIT_LOW_LEVEL,
@@ -237,7 +237,7 @@ const styles = StyleSheet.create({
   },
   backText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   mainCard: {
@@ -252,47 +252,50 @@ const styles = StyleSheet.create({
   },
   roomBadge: {
     flexShrink: 1,
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 10,
     paddingVertical: 3.5,
     borderRadius: 999,
   },
   roomBadgeText: {
     fontSize: 11,
-    fontWeight: '800',
-    color: COLORS.sage,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   askerLine: {
     fontSize: 12.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   title: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.textPrimary,
     lineHeight: 24,
   },
   detail: {
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 20,
   },
   meta: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
     marginTop: 2,
   },
   sectionHeading: {
     fontSize: 15,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     marginBottom: 6,
   },
   verifyNotice: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
     marginBottom: 8,
   },
@@ -314,15 +317,17 @@ const styles = StyleSheet.create({
   },
   author: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   time: {
     fontSize: 12,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
   },
   answerBody: {
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
     lineHeight: 20,
   },
@@ -342,7 +347,7 @@ const styles = StyleSheet.create({
   },
   verifiedTagText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   verifyBtn: {
@@ -358,7 +363,7 @@ const styles = StyleSheet.create({
   },
   verifyBtnText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.surface,
   },
   verifyBtnTextDisabled: {
@@ -379,23 +384,26 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
   },
   sendBtn: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 10,
   },
   sendBtnText: {
-    color: COLORS.surface,
-    fontWeight: '700',
+    color: COLORS.accentText,
+    fontFamily: FONTS.extraBold,
     fontSize: 13,
   },
   errorText: {
     color: COLORS.coral,
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     marginTop: 6,
   },
 });

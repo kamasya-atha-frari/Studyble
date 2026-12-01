@@ -8,9 +8,20 @@ import {
   View,
 } from 'react-native';
 import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import {
+  Poppins_400Regular,
+  Poppins_500Medium,
+  Poppins_600SemiBold,
+  Poppins_700Bold,
+  Poppins_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/poppins';
+import {
+  DefaultTheme,
   NavigationContainer,
+  Theme,
   getFocusedRouteNameFromRoute,
 } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -22,14 +33,19 @@ import {
 } from './src/components/BreakAlarmOverlay';
 import { BreakGameModal } from './src/components/BreakGameModal';
 import { LiveRoomScreen } from './src/screens/LiveRoomScreen';
+import { ManageProfileScreen } from './src/screens/ManageProfileScreen';
 import {
   OnboardingFlowScreen,
   OnboardingStep,
 } from './src/screens/OnboardingFlowScreen';
+import { PrivacySettingsScreen } from './src/screens/PrivacySettingsScreen';
+import { ProAtCertificationScreen } from './src/screens/ProAtCertificationScreen';
+import { ProfileFAQScreen } from './src/screens/ProfileFAQScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { QnAScreen } from './src/screens/QnAScreen';
 import { QuestionDetailScreen } from './src/screens/QuestionDetailScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
+import { StudyReceiptScreen } from './src/screens/StudyReceiptScreen';
 import {
   INITIAL_PROFILE,
   INITIAL_QUESTIONS,
@@ -46,7 +62,7 @@ import {
   saveRooms,
   saveSavedAccounts,
 } from './src/storage/storage';
-import { COLORS } from './src/theme/tokens';
+import { COLORS, FONTS } from './src/theme/tokens';
 import {
   ActiveLiveAnswer,
   ActiveLiveQuestion,
@@ -89,9 +105,40 @@ type QnAStackParamList = {
   QuestionDetail: { questionId: string };
 };
 
+type ProfileStackParamList = {
+  ProfileHome: undefined;
+  ManageProfile: undefined;
+  ProAtCertification: undefined;
+  StudyReceipt: undefined;
+  PrivacySettings: undefined;
+  ProfileFAQ: undefined;
+};
+
 const Tab = createBottomTabNavigator<RootTabParamList>();
 const RoomsStack = createNativeStackNavigator<RoomsStackParamList>();
 const QnAStack = createNativeStackNavigator<QnAStackParamList>();
+const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
+
+void SplashScreen.preventAutoHideAsync().catch(() => {});
+
+const STUDYBLE_NAV_THEME: Theme = {
+  ...DefaultTheme,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: COLORS.navy,
+    background: COLORS.cream,
+    card: COLORS.surface,
+    text: COLORS.textPrimary,
+    border: COLORS.border,
+    notification: COLORS.butterYellow,
+  },
+  fonts: {
+    regular: { fontFamily: FONTS.regular, fontWeight: 'normal' },
+    medium: { fontFamily: FONTS.medium, fontWeight: 'normal' },
+    bold: { fontFamily: FONTS.bold, fontWeight: 'normal' },
+    heavy: { fontFamily: FONTS.extraBold, fontWeight: 'normal' },
+  },
+};
 
 const BREAK_DURATION_SECONDS = 5 * 60;
 const BREAK_CUE_SECONDS = 5;
@@ -159,6 +206,15 @@ registerNativeAudioAdapter({
 });
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({
+    Poppins_400Regular,
+    Poppins_500Medium,
+    Poppins_600SemiBold,
+    Poppins_700Bold,
+    Poppins_800ExtraBold,
+  });
+  const fontsReady = fontsLoaded || Boolean(fontError);
+
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [rooms, setRooms] = useState<StudyRoom[]>(INITIAL_ROOMS);
   const [questions, setQuestions] = useState<QuestionItem[]>(INITIAL_QUESTIONS);
@@ -266,6 +322,12 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (fontsReady && !isLoading) {
+      void SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [fontsReady, isLoading]);
 
   const handleEnterLiveRoom = useCallback((roomId: string) => {
     setRooms((prev) => {
@@ -1507,11 +1569,15 @@ export default function App() {
     setSecondsLeft(INITIAL_PROFILE.defaultFocusMinutes * 60);
   }, []);
 
+  if (!fontsReady) {
+    return null;
+  }
+
   if (isLoading) {
     return (
       <SafeAreaView style={styles.loadingContainer}>
         <StatusBar style="dark" />
-        <ActivityIndicator size="large" color={COLORS.coral} />
+        <ActivityIndicator size="large" color={COLORS.navy} />
         <Text style={styles.loadingText}>Loading Studyble...</Text>
       </SafeAreaView>
     );
@@ -1541,16 +1607,17 @@ export default function App() {
 
   return (
     <View style={styles.root}>
-      <NavigationContainer>
+      <NavigationContainer theme={STUDYBLE_NAV_THEME}>
         <StatusBar style="dark" />
         <Tab.Navigator
           screenOptions={{
             headerShown: false,
-            tabBarActiveTintColor: COLORS.sage,
+            tabBarActiveTintColor: COLORS.accentText,
             tabBarInactiveTintColor: COLORS.textMuted,
+            tabBarActiveBackgroundColor: COLORS.butterYellow,
             tabBarStyle: BASE_TAB_BAR_STYLE,
             tabBarLabelStyle: {
-              fontWeight: '700',
+              fontFamily: FONTS.extraBold,
               fontSize: 12,
             },
           }}
@@ -1661,16 +1728,64 @@ export default function App() {
 
           <Tab.Screen name="ProfileTab" options={{ title: 'Profile' }}>
             {() => (
-              <ProfileScreen
-                profile={profile}
-                joinedRoomsCount={rooms.filter((r) => r.isJoined).length}
-                questionsCount={unifiedQuestions.length}
-                onUpdateProfile={handleUpdateProfile}
-                onSignOutToGuest={handleSignOutToGuest}
-                onSignInAccount={handleSignInAccount}
-                onUnlockBadge={handleUnlockBadge}
-                onResetAll={handleResetAll}
-              />
+              <ProfileStack.Navigator screenOptions={{ headerShown: false }}>
+                <ProfileStack.Screen name="ProfileHome">
+                  {({ navigation }) => (
+                    <ProfileScreen
+                      profile={profile}
+                      onNavigate={(screen) => navigation.navigate(screen)}
+                    />
+                  )}
+                </ProfileStack.Screen>
+                <ProfileStack.Screen name="ManageProfile">
+                  {({ navigation }) => (
+                    <ManageProfileScreen
+                      profile={profile}
+                      onUpdateProfile={handleUpdateProfile}
+                      onSignOutToGuest={handleSignOutToGuest}
+                      onSignInAccount={handleSignInAccount}
+                      onResetAll={handleResetAll}
+                      onBack={() => navigation.goBack()}
+                    />
+                  )}
+                </ProfileStack.Screen>
+                <ProfileStack.Screen name="ProAtCertification">
+                  {({ navigation }) => (
+                    <ProAtCertificationScreen
+                      unlockedBadges={profile.specialistBadges}
+                      onUnlockBadge={handleUnlockBadge}
+                      onBack={() => navigation.goBack()}
+                    />
+                  )}
+                </ProfileStack.Screen>
+                <ProfileStack.Screen name="StudyReceipt">
+                  {({ navigation }) => (
+                    <StudyReceiptScreen
+                      profile={profile}
+                      joinedRoomsCount={rooms.filter((r) => r.isJoined).length}
+                      questionsCount={unifiedQuestions.length}
+                      onBack={() => navigation.goBack()}
+                    />
+                  )}
+                </ProfileStack.Screen>
+                <ProfileStack.Screen name="PrivacySettings">
+                  {({ navigation }) => (
+                    <PrivacySettingsScreen
+                      profile={profile}
+                      onUpdateProfile={handleUpdateProfile}
+                      onBack={() => navigation.goBack()}
+                    />
+                  )}
+                </ProfileStack.Screen>
+                <ProfileStack.Screen name="ProfileFAQ">
+                  {({ navigation }) => (
+                    <ProfileFAQScreen
+                      profile={profile}
+                      onBack={() => navigation.goBack()}
+                    />
+                  )}
+                </ProfileStack.Screen>
+              </ProfileStack.Navigator>
             )}
           </Tab.Screen>
         </Tab.Navigator>
@@ -1705,7 +1820,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 14,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.navy,
   },
 });
