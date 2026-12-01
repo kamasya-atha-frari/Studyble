@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 
 interface MemoryCard {
   id: string;
@@ -322,17 +322,18 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.9,
     color: COLORS.sage,
   },
   title: {
     fontSize: 19,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   subtitle: {
     fontSize: 12,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 17,
   },
@@ -343,15 +344,17 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   breakTimerPill: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     borderRadius: 999,
     paddingHorizontal: 11,
     paddingVertical: 5,
   },
   breakTimerText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
     fontVariant: ['tabular-nums'],
   },
   statPill: {
@@ -368,7 +371,7 @@ const styles = StyleSheet.create({
   },
   statText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   statTextWarning: {
@@ -384,7 +387,7 @@ const styles = StyleSheet.create({
   },
   shuffleBannerText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.coral,
   },
   winBanner: {
@@ -397,11 +400,12 @@ const styles = StyleSheet.create({
   },
   winTitle: {
     fontSize: 14,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   winSub: {
     fontSize: 12,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
   },
   grid: {
@@ -431,14 +435,16 @@ const styles = StyleSheet.create({
   },
   tileBackMark: {
     fontSize: 20,
+    fontFamily: FONTS.regular,
     color: COLORS.cream,
   },
   tileEmoji: {
     fontSize: 24,
+    fontFamily: FONTS.regular,
   },
   tileLabel: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
 });

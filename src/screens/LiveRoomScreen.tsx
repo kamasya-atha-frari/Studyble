@@ -32,7 +32,7 @@ import {
   STUDY_COMPANION_BOTS,
   VERIFIED_VOTE_THRESHOLD,
 } from '../storage/storage';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import {
   AmbientMixerState,
   LiveMessageItem,
@@ -896,7 +896,7 @@ export function LiveRoomScreen({
               )}
             </View>
 
-            {/* Self-Contained Floating Pomodoro Alarm Clock (1x Tap: Start/Pause, 2x Tap: Settings) */}
+            {/* Self-Contained Floating Pomodoro Alarm Clock (1x Tap: Open Settings or Dismiss Ringing Alarm) */}
             <DraggablePomodoroClock
               size={78}
               zIndex={15}
@@ -904,10 +904,13 @@ export function LiveRoomScreen({
               containerBounds={stageBounds}
               isRunning={isRunning}
               isAlarmRinging={isAlarmRinging}
-              onSingleTap={isOnBreak ? onOpenBreakGame : onToggleTimer}
-              onDoubleTap={() => {
+              onPress={() => {
                 if (isOnBreak) {
                   onOpenBreakGame();
+                  return;
+                }
+                if (isAlarmFinished) {
+                  onToggleTimer();
                   return;
                 }
                 setMixerExpanded(false);
@@ -916,9 +919,9 @@ export function LiveRoomScreen({
               accessibilityLabel={
                 isOnBreak
                   ? 'Break timer active. Tap to open break mini-game.'
-                  : isRunning
-                    ? 'Pomodoro alarm clock running. Single tap to pause, double tap for timer controls, or drag to move.'
-                    : 'Pomodoro alarm clock paused. Single tap to start, double tap for timer controls, or drag to move.'
+                  : isAlarmFinished
+                  ? 'Pomodoro alarm ringing. Tap to dismiss.'
+                  : 'Pomodoro alarm clock. Tap to open timer settings, or drag to move.'
               }
             />
 
@@ -1414,7 +1417,7 @@ const styles = StyleSheet.create({
   },
   leaveBtnText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.cream,
   },
   topTitleBlock: {
@@ -1424,13 +1427,13 @@ const styles = StyleSheet.create({
   },
   roomTitle: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.surface,
   },
   roomSubMeta: {
     fontSize: 10,
-    fontWeight: '700',
-    color: COLORS.coral,
+    fontFamily: FONTS.bold,
+    color: COLORS.butterYellow,
   },
   rankBadge: {
     backgroundColor: COLORS.navySoft,
@@ -1443,7 +1446,7 @@ const styles = StyleSheet.create({
   },
   rankBadgeText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
   },
   mainStage: {
@@ -1492,6 +1495,7 @@ const styles = StyleSheet.create({
   },
   floatingHintText: {
     fontSize: 11.5,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 16,
   },
@@ -1504,26 +1508,28 @@ const styles = StyleSheet.create({
   liveQuestionEyebrow: {
     flex: 1,
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.7,
     color: COLORS.coral,
   },
   liveQuestionText: {
     fontSize: 15,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     lineHeight: 21,
   },
   answerClaimBtn: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 10,
   },
   answerClaimBtnText: {
     fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   answerCancelBtn: {
     backgroundColor: COLORS.surfaceSoft,
@@ -1535,7 +1541,7 @@ const styles = StyleSheet.create({
   },
   answerCancelBtnText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   liveAnswerComposer: {
@@ -1556,6 +1562,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.navy,
   },
   liveAnswerSubmitBtn: {
@@ -1566,13 +1573,13 @@ const styles = StyleSheet.create({
   },
   liveAnswerSubmitText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.surface,
   },
   liveAnswerEyebrow: {
     flex: 1,
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.7,
     color: COLORS.sage,
   },
@@ -1584,7 +1591,7 @@ const styles = StyleSheet.create({
   },
   voteTimerText: {
     fontSize: 11.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
     fontVariant: ['tabular-nums'],
   },
@@ -1598,17 +1605,17 @@ const styles = StyleSheet.create({
   },
   dismissBubbleText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   liveAnswerQuestionRef: {
     fontSize: 11.5,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.textMuted,
   },
   liveAnswerText: {
     fontSize: 15,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     lineHeight: 21,
   },
@@ -1636,7 +1643,7 @@ const styles = StyleSheet.create({
   },
   voteChoiceText: {
     fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   voteChoiceTextActive: {
@@ -1659,7 +1666,7 @@ const styles = StyleSheet.create({
   resolutionText: {
     flex: 1,
     fontSize: 12,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   resolutionTextDiscarded: {
@@ -1667,7 +1674,7 @@ const styles = StyleSheet.create({
   },
   resolutionTally: {
     fontSize: 11.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
     fontVariant: ['tabular-nums'],
   },
@@ -1694,7 +1701,7 @@ const styles = StyleSheet.create({
   },
   botBannerTitle: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.sage,
     textAlign: 'center',
   },
@@ -1723,7 +1730,7 @@ const styles = StyleSheet.create({
   },
   slideLabelText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   pageArrowBtn: {
@@ -1741,7 +1748,7 @@ const styles = StyleSheet.create({
   },
   pageArrowText: {
     fontSize: 16,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     lineHeight: 18,
   },
@@ -1791,7 +1798,7 @@ const styles = StyleSheet.create({
   },
   segmentTabText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textMuted,
   },
   segmentTabTextActive: {
@@ -1807,7 +1814,7 @@ const styles = StyleSheet.create({
   },
   backToGridText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   listContent: {
@@ -1837,7 +1844,7 @@ const styles = StyleSheet.create({
   },
   discardedBadgeText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: '#4B5563',
   },
   answerBoxInCard: {
@@ -1855,17 +1862,18 @@ const styles = StyleSheet.create({
   },
   answerAuthorText: {
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   answerBodyText: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.navy,
     lineHeight: 18,
   },
   discardedTally: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: '#6B7280',
     fontVariant: ['tabular-nums'],
   },
@@ -1884,7 +1892,7 @@ const styles = StyleSheet.create({
   },
   senderText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   kindBadge: {
@@ -1893,7 +1901,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   kindQuestion: {
-    backgroundColor: COLORS.coralSoft,
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
   },
   kindChat: {
     backgroundColor: COLORS.surfaceSoft,
@@ -1902,10 +1912,10 @@ const styles = StyleSheet.create({
   },
   kindBadgeText: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
   },
   kindQuestionText: {
-    color: COLORS.coral,
+    color: COLORS.accentText,
   },
   kindChatText: {
     color: COLORS.textMuted,
@@ -1918,15 +1928,17 @@ const styles = StyleSheet.create({
   },
   verifiedBadgeText: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.sage,
   },
   timeText: {
     fontSize: 11,
+    fontFamily: FONTS.regular,
     color: COLORS.textMuted,
   },
   msgBody: {
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
     lineHeight: 20,
   },
@@ -1941,7 +1953,7 @@ const styles = StyleSheet.create({
   verifyHint: {
     fontSize: 11,
     color: COLORS.textMuted,
-    fontWeight: '500',
+    fontFamily: FONTS.medium,
   },
   voteBtn: {
     paddingHorizontal: 11,
@@ -1961,7 +1973,7 @@ const styles = StyleSheet.create({
   },
   voteText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   voteTextActive: {
@@ -1993,7 +2005,7 @@ const styles = StyleSheet.create({
   },
   modeText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textPrimary,
   },
   modeTextActive: {
@@ -2012,25 +2024,28 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
   },
   inputErrorBorder: {
     borderColor: COLORS.danger,
   },
   sendBtn: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 16,
     justifyContent: 'center',
     borderRadius: 10,
   },
   sendBtnText: {
-    color: COLORS.surface,
-    fontWeight: '700',
+    color: COLORS.accentText,
+    fontFamily: FONTS.extraBold,
     fontSize: 13,
   },
   errorText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.danger,
   },
   mixerPopoverWrap: {
@@ -2060,12 +2075,12 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   dockItemActive: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
   },
   dockItemScreenActive: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
     borderWidth: 1,
-    borderColor: COLORS.cream,
+    borderColor: COLORS.butterYellowBorder,
   },
   screenShareBanner: {
     flexDirection: 'row',
@@ -2074,7 +2089,7 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: '#0F172A',
     borderWidth: 1,
-    borderColor: COLORS.coral,
+    borderColor: COLORS.butterYellow,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -2083,19 +2098,19 @@ const styles = StyleSheet.create({
   screenShareBannerText: {
     flex: 1,
     fontSize: 11,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
   },
   screenShareStopBtn: {
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
   screenShareStopBtnText: {
     fontSize: 10.5,
-    fontWeight: '800',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   screenShareStoppedNotice: {
     alignSelf: 'center',
@@ -2107,19 +2122,20 @@ const styles = StyleSheet.create({
   },
   screenShareStoppedText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.cream,
   },
   dockIcon: {
     fontSize: 13.5,
+    fontFamily: FONTS.regular,
   },
   dockLabel: {
     fontSize: 8.5,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: '#CBD5E1',
   },
   dockLabelActive: {
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   modalBackdrop: {
     flex: 1,
@@ -2137,17 +2153,18 @@ const styles = StyleSheet.create({
   },
   modalEyebrow: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.9,
     color: COLORS.coral,
   },
   modalTitle: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
   },
   modalBody: {
     fontSize: 13,
+    fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
     lineHeight: 19,
   },
@@ -2167,18 +2184,20 @@ const styles = StyleSheet.create({
   },
   modalCancelText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   modalConfirmBtn: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 16,
     paddingVertical: 9,
     borderRadius: 10,
   },
   modalConfirmText: {
     fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
 });

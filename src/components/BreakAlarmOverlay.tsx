@@ -10,7 +10,7 @@ import {
   Vibration,
   View,
 } from 'react-native';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 
 const POMODORO_ALARM_IMAGE = require('../../assets/pomodoro-alarm.png');
 
@@ -264,29 +264,29 @@ const styles = StyleSheet.create({
   },
   breakTimeTitle: {
     fontSize: 36,
-    fontWeight: '900',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 3,
     color: COLORS.cream,
     textAlign: 'center',
   },
   countdownNumber: {
     fontSize: 78,
-    fontWeight: '900',
-    color: COLORS.coral,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.butterYellow,
     lineHeight: 84,
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
   breakFinishedTitle: {
     fontSize: 30,
-    fontWeight: '900',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
     textAlign: 'center',
     lineHeight: 36,
   },
   breakFinishedSub: {
     fontSize: 15,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: '#CBD5E1',
     textAlign: 'center',
     lineHeight: 22,
@@ -310,19 +310,21 @@ const styles = StyleSheet.create({
   },
   dismissBtnText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.cream,
   },
   startNextBtn: {
     flex: 1.4,
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingVertical: 13,
     borderRadius: 12,
     alignItems: 'center',
   },
   startNextBtnText: {
     fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
 });

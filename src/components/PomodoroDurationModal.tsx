@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 
 interface PomodoroDurationModalProps {
   visible: boolean;
@@ -123,7 +123,12 @@ export function PomodoroDurationModal({
               accessibilityRole="button"
               accessibilityLabel={isRunning ? 'Pause timer' : 'Start timer'}
             >
-              <Text style={styles.startBtnText}>
+              <Text
+                style={[
+                  styles.startBtnText,
+                  isRunning && styles.pauseBtnText,
+                ]}
+              >
                 {isRunning ? 'Pause' : 'Start'}
               </Text>
             </Pressable>
@@ -191,13 +196,13 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 1,
-    color: COLORS.coral,
+    color: COLORS.butterYellow,
   },
   title: {
     fontSize: 18,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
   },
   stepperRow: {
@@ -227,7 +232,7 @@ const styles = StyleSheet.create({
   },
   stepBtnText: {
     fontSize: 22,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
     lineHeight: 24,
   },
@@ -239,17 +244,17 @@ const styles = StyleSheet.create({
   },
   countdownText: {
     fontSize: 36,
-    fontWeight: '900',
+    fontFamily: FONTS.extraBold,
     color: COLORS.cream,
     fontVariant: ['tabular-nums'],
     lineHeight: 40,
   },
   countdownTextRinging: {
-    color: COLORS.coral,
+    color: COLORS.butterYellow,
   },
   minutesSubText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: '#CBD5E1',
   },
   controlsRow: {
@@ -258,7 +263,7 @@ const styles = StyleSheet.create({
   },
   startBtn: {
     flex: 1,
-    backgroundColor: COLORS.coral,
+    backgroundColor: COLORS.butterYellow,
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: 'center',
@@ -266,12 +271,15 @@ const styles = StyleSheet.create({
   pauseBtn: {
     backgroundColor: COLORS.navySoft,
     borderWidth: 1.5,
-    borderColor: COLORS.coral,
+    borderColor: COLORS.butterYellow,
   },
   startBtnText: {
     fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
+  },
+  pauseBtnText: {
+    color: COLORS.butterYellow,
   },
   resetBtn: {
     flex: 1,
@@ -284,7 +292,7 @@ const styles = StyleSheet.create({
   },
   resetBtnText: {
     fontSize: 14,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.cream,
   },
   doneBtn: {
@@ -295,7 +303,7 @@ const styles = StyleSheet.create({
   },
   doneBtnText: {
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.surface,
   },
 });

@@ -20,7 +20,7 @@ import {
 } from '../components/DraggablePomodoroClock';
 import { EmptyStateBox } from '../components/EmptyStateBox';
 import { PomodoroDurationModal } from '../components/PomodoroDurationModal';
-import { COLORS } from '../theme/tokens';
+import { COLORS, FONTS } from '../theme/tokens';
 import { RoomCategory, StudyProfileState, StudyRoom } from '../types/studyble';
 
 interface RoomsScreenProps {
@@ -355,7 +355,7 @@ export function RoomsScreen({
           </Pressable>
         ) : null}
 
-        {/* Draggable Transparent Pomodoro Alarm Clock Mascot (1x Tap: Start/Pause, 2x Tap: Settings) */}
+        {/* Draggable Transparent Pomodoro Alarm Clock Mascot (1x Tap: Open Settings) */}
         <DraggablePomodoroClock
           size={104}
           zIndex={50}
@@ -363,8 +363,7 @@ export function RoomsScreen({
           containerBounds={stageBounds}
           isRunning={isRunning}
           isAlarmRinging={isAlarmRinging}
-          onSingleTap={onToggleTimer}
-          onDoubleTap={() => setClockSettingsOpen(true)}
+          onPress={() => setClockSettingsOpen(true)}
         />
       </View>
 
@@ -494,14 +493,14 @@ const styles = StyleSheet.create({
   },
   brandEyebrow: {
     fontSize: 10,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     letterSpacing: 1.2,
     color: COLORS.sage,
     textAlign: 'center',
   },
   headerTitle: {
     fontSize: 28,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     textAlign: 'center',
   },
@@ -526,17 +525,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipActive: {
-    backgroundColor: COLORS.navy,
-    borderColor: COLORS.navy,
+    backgroundColor: COLORS.butterYellow,
+    borderColor: COLORS.butterYellowBorder,
   },
   chipText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.textPrimary,
     textAlign: 'center',
   },
   chipTextActive: {
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   roomsGrid: {
     width: '100%',
@@ -581,7 +580,7 @@ const styles = StyleSheet.create({
   },
   roomTitle: {
     fontSize: 14.5,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     lineHeight: 20,
     textAlign: 'center',
@@ -600,8 +599,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: '#FDE047',
+    backgroundColor: COLORS.butterYellow,
     borderRadius: 999,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 18,
     paddingVertical: 12,
     shadowColor: '#0F172A',
@@ -616,11 +617,12 @@ const styles = StyleSheet.create({
   },
   createGroupFabIcon: {
     fontSize: 15,
+    fontFamily: FONTS.regular,
   },
   createGroupFabText: {
     fontSize: 14,
-    fontWeight: '800',
-    color: '#14213D',
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   modalBackdrop: {
     flex: 1,
@@ -638,20 +640,20 @@ const styles = StyleSheet.create({
   },
   modalEyebrow: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     letterSpacing: 0.9,
     color: COLORS.sage,
     textAlign: 'center',
   },
   modalTitle: {
     fontSize: 19,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: COLORS.navy,
     textAlign: 'center',
   },
   modalLabel: {
     fontSize: 12,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
     textAlign: 'center',
   },
@@ -663,12 +665,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
+    fontFamily: FONTS.regular,
     color: COLORS.navy,
     textAlign: 'center',
   },
   modalError: {
     fontSize: 12,
-    fontWeight: '600',
+    fontFamily: FONTS.semiBold,
     color: COLORS.danger,
     textAlign: 'center',
   },
@@ -698,7 +701,7 @@ const styles = StyleSheet.create({
   },
   presetLabel: {
     fontSize: 10,
-    fontWeight: '800',
+    fontFamily: FONTS.extraBold,
     color: '#FFFFFF',
     textAlign: 'center',
   },
@@ -718,18 +721,20 @@ const styles = StyleSheet.create({
   },
   modalCancelText: {
     fontSize: 13,
-    fontWeight: '700',
+    fontFamily: FONTS.bold,
     color: COLORS.navy,
   },
   modalCreateBtn: {
-    backgroundColor: '#FDE047',
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 12,
   },
   modalCreateText: {
     fontSize: 13,
-    fontWeight: '800',
-    color: '#14213D',
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
 });

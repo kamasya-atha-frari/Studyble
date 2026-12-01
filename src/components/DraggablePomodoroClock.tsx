@@ -8,7 +8,6 @@ import {
 
 const POMODORO_ALARM_IMAGE = require('../../assets/pomodoro-alarm.png');
 const DRAG_THRESHOLD_PX = 10;
-const DOUBLE_TAP_WINDOW_MS = 320;
 const EDGE_MARGIN = 12;
 
 export interface ContainerBounds {
@@ -23,8 +22,7 @@ interface DraggablePomodoroClockProps {
   containerBounds: ContainerBounds;
   isRunning: boolean;
   isAlarmRinging: boolean;
-  onSingleTap: () => void;
-  onDoubleTap: () => void;
+  onPress: () => void;
   accessibilityLabel?: string;
 }
 
@@ -35,8 +33,7 @@ export function DraggablePomodoroClock({
   containerBounds,
   isRunning,
   isAlarmRinging,
-  onSingleTap,
-  onDoubleTap,
+  onPress,
   accessibilityLabel,
 }: DraggablePomodoroClockProps) {
   const mascotRotateAnim = useRef(new Animated.Value(0)).current;
@@ -49,11 +46,8 @@ export function DraggablePomodoroClock({
   const sizeRef = useRef<number>(size);
   sizeRef.current = size;
 
-  const onSingleTapRef = useRef(onSingleTap);
-  onSingleTapRef.current = onSingleTap;
-
-  const onDoubleTapRef = useRef(onDoubleTap);
-  onDoubleTapRef.current = onDoubleTap;
+  const onPressRef = useRef(onPress);
+  onPressRef.current = onPress;
 
   const clampPosition = (x: number, y: number) => {
     const currentSize = sizeRef.current;
@@ -87,21 +81,6 @@ export function DraggablePomodoroClock({
 
   const dragStartPosRef = useRef(initialPos);
   const hasDraggedRef = useRef(false);
-  const lastTapAtRef = useRef<number>(0);
-  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearSingleTapTimer = () => {
-    if (singleTapTimerRef.current !== null) {
-      clearTimeout(singleTapTimerRef.current);
-      singleTapTimerRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      clearSingleTapTimer();
-    };
-  }, []);
 
   // Initialize once container has measured layout, and clamp on subsequent resizes
   useEffect(() => {
@@ -239,8 +218,6 @@ export function DraggablePomodoroClock({
         const movedDistance = Math.hypot(gestureState.dx, gestureState.dy);
         if (!hasDraggedRef.current && movedDistance > DRAG_THRESHOLD_PX) {
           hasDraggedRef.current = true;
-          clearSingleTapTimer();
-          lastTapAtRef.current = 0;
         }
         if (hasDraggedRef.current) {
           const next = clampPosition(
@@ -263,30 +240,9 @@ export function DraggablePomodoroClock({
         const wasTap = !hasDraggedRef.current && movedDistance <= DRAG_THRESHOLD_PX;
         hasDraggedRef.current = false;
 
-        if (!wasTap) {
-          clearSingleTapTimer();
-          lastTapAtRef.current = 0;
-          return;
+        if (wasTap) {
+          onPressRef.current();
         }
-
-        const now = Date.now();
-        if (
-          lastTapAtRef.current > 0 &&
-          now - lastTapAtRef.current <= DOUBLE_TAP_WINDOW_MS
-        ) {
-          clearSingleTapTimer();
-          lastTapAtRef.current = 0;
-          onDoubleTapRef.current();
-          return;
-        }
-
-        lastTapAtRef.current = now;
-        clearSingleTapTimer();
-        singleTapTimerRef.current = setTimeout(() => {
-          singleTapTimerRef.current = null;
-          lastTapAtRef.current = 0;
-          onSingleTapRef.current();
-        }, DOUBLE_TAP_WINDOW_MS);
       },
       onPanResponderTerminate: () => {
         Animated.spring(mascotPressScale, {
@@ -322,9 +278,7 @@ export function DraggablePomodoroClock({
       accessibilityRole="button"
       accessibilityLabel={
         accessibilityLabel ??
-        (isRunning
-          ? 'Pomodoro alarm clock running. Single tap to pause, double tap for timer controls, or drag to move.'
-          : 'Pomodoro alarm clock paused. Single tap to start, double tap for timer controls, or drag to move.')
+        'Pomodoro alarm clock. Tap to open timer settings, or drag to move.'
       }
       {...panResponder.panHandlers}
     >
