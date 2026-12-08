@@ -185,8 +185,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   acceptedCard: {
-    borderColor: COLORS.sage,
-    backgroundColor: '#FAFDFC',
+    borderColor: COLORS.babyPinkBorder,
+    backgroundColor: '#FFFDFE',
   },
   discardedCard: {
     backgroundColor: '#E5E7EB',
@@ -203,9 +203,9 @@ const styles = StyleSheet.create({
   },
   roomBadge: {
     flexShrink: 1,
-    backgroundColor: COLORS.butterYellowSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 10,
     paddingVertical: 3.5,
     borderRadius: 999,
@@ -217,7 +217,7 @@ const styles = StyleSheet.create({
   roomBadgeText: {
     fontSize: 11,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   timeText: {
     fontSize: 11,
@@ -237,7 +237,9 @@ const styles = StyleSheet.create({
     color: COLORS.navy,
   },
   acceptedPill: {
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
@@ -245,7 +247,7 @@ const styles = StyleSheet.create({
   acceptedPillText: {
     fontSize: 10,
     fontFamily: FONTS.extraBold,
-    color: COLORS.sage,
+    color: COLORS.maroon,
   },
   discardedPill: {
     backgroundColor: '#D1D5DB',

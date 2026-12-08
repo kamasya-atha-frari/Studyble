@@ -11,21 +11,17 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { AmbientMixerBar } from '../components/AmbientMixerBar';
 import { SectionCard } from '../components/SectionCard';
+import { ACADEMIC_MAJOR_OPTIONS } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
 
 interface ManageProfileScreenProps {
   profile: StudyProfileState;
   onUpdateProfile: (next: Partial<StudyProfileState>) => void;
-  onSignOutToGuest: () => void;
-  onSignInAccount: (email: string, displayName: string) => void;
   onResetAll: () => void;
   onBack: () => void;
 }
-
-const FOCUS_OPTIONS = [15, 25, 45, 50];
 
 function parseTagList(raw: string): string[] {
   return Array.from(
@@ -41,13 +37,10 @@ function parseTagList(raw: string): string[] {
 export function ManageProfileScreen({
   profile,
   onUpdateProfile,
-  onSignOutToGuest,
-  onSignInAccount,
   onResetAll,
   onBack,
 }: ManageProfileScreenProps) {
   const [nameInput, setNameInput] = useState<string>(profile.studentName);
-  const [emailInput, setEmailInput] = useState<string>(profile.accountEmail);
   const [majorInput, setMajorInput] = useState<string>(profile.jurusan);
   const [coursesInput, setCoursesInput] = useState<string>(
     profile.courses.join(', ')
@@ -56,52 +49,33 @@ export function ManageProfileScreen({
     profile.interests.join(', ')
   );
   const [goalInput, setGoalInput] = useState<string>(profile.goal);
-  const [mixerExpanded, setMixerExpanded] = useState<boolean>(false);
 
-  const [signOutConfirmVisible, setSignOutConfirmVisible] =
-    useState<boolean>(false);
   const [resetConfirmVisible, setResetConfirmVisible] =
     useState<boolean>(false);
-  const [signInModalVisible, setSignInModalVisible] = useState<boolean>(false);
-  const [signInEmailDraft, setSignInEmailDraft] = useState<string>(
-    profile.accountEmail || 'student.member@studyble.edu'
-  );
-  const [signInNameDraft, setSignInNameDraft] = useState<string>(
-    profile.accountProvider === 'guest' ? 'Student Member' : profile.studentName
-  );
-  const [signInError, setSignInError] = useState<string>('');
-
   const [savedNotice, setSavedNotice] = useState<string>('');
-  const [accountNotice, setAccountNotice] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
 
   const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const accountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
-      if (accountTimerRef.current) clearTimeout(accountTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
     setNameInput(profile.studentName);
-    setEmailInput(profile.accountEmail);
     setMajorInput(profile.jurusan);
     setCoursesInput(profile.courses.join(', '));
     setInterestsInput(profile.interests.join(', '));
     setGoalInput(profile.goal);
   }, [
     profile.studentName,
-    profile.accountEmail,
     profile.jurusan,
     profile.courses,
     profile.interests,
     profile.goal,
   ]);
-
-  const isGuestAccount = profile.accountProvider === 'guest';
 
   const showSavedNotice = (message: string) => {
     if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
@@ -112,74 +86,26 @@ export function ManageProfileScreen({
     }, 2400);
   };
 
-  const showAccountNotice = (message: string) => {
-    if (accountTimerRef.current) clearTimeout(accountTimerRef.current);
-    setAccountNotice(message);
-    accountTimerRef.current = setTimeout(() => {
-      accountTimerRef.current = null;
-      setAccountNotice('');
-    }, 3000);
-  };
-
   const handleSaveProfile = () => {
-    const cleanName = nameInput.trim();
+    const cleanName = nameInput.trim() || 'Student Member';
     const cleanMajor = majorInput.trim();
     const cleanGoal = goalInput.trim();
-    const cleanEmail = emailInput.trim();
 
-    if (!cleanName || !cleanMajor || !cleanGoal) {
-      setErrorMsg('Please fill in your username, major, and study goal.');
-      return;
-    }
-
-    if (!isGuestAccount && cleanEmail && !cleanEmail.includes('@')) {
-      setErrorMsg('Please enter a valid account email address.');
+    if (!cleanMajor || !cleanGoal) {
+      setErrorMsg('Please fill in your major and current study goal.');
       return;
     }
 
     onUpdateProfile({
       studentName: cleanName,
-      accountEmail: isGuestAccount ? '' : cleanEmail || profile.accountEmail,
       jurusan: cleanMajor,
       courses: parseTagList(coursesInput),
       interests: parseTagList(interestsInput),
       goal: cleanGoal,
     });
+    setNameInput(cleanName);
     setErrorMsg('');
-    showSavedNotice('Account & academic profile saved locally.');
-  };
-
-  const handleOpenSignIn = () => {
-    setSignInEmailDraft(profile.accountEmail || 'student.member@studyble.edu');
-    setSignInNameDraft(
-      profile.studentName === 'Guest Student'
-        ? 'Student Member'
-        : profile.studentName
-    );
-    setSignInError('');
-    setSignInModalVisible(true);
-  };
-
-  const handleSubmitSignIn = () => {
-    const cleanEmail = signInEmailDraft.trim();
-    const cleanName = signInNameDraft.trim();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setSignInError('Please enter a valid Google account email.');
-      return;
-    }
-    if (!cleanName) {
-      setSignInError('Please enter your username.');
-      return;
-    }
-    onSignInAccount(cleanEmail, cleanName);
-    setSignInModalVisible(false);
-    setSignInError('');
-    showAccountNotice(`Signed in as ${cleanName} (${cleanEmail}).`);
-  };
-
-  const handleConfirmSignOut = () => {
-    setSignOutConfirmVisible(false);
-    onSignOutToGuest();
+    showSavedNotice('Profile & academic preferences saved locally.');
   };
 
   const handleConfirmReset = () => {
@@ -204,79 +130,12 @@ export function ManageProfileScreen({
 
           <Text style={styles.screenTitle}>Manage Profile</Text>
           <Text style={styles.screenSubtitle}>
-            Update your username, account email, academic details & preferences
+            Update your username, major, courses, interests & study goal
           </Text>
 
-          {/* Account Status & Email */}
+          {/* Profile Identity */}
           <SectionCard style={styles.card}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionLabel}>ACCOUNT</Text>
-              <View
-                style={[
-                  styles.statusPill,
-                  isGuestAccount && styles.statusPillGuest,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusPillText,
-                    isGuestAccount && styles.statusPillTextGuest,
-                  ]}
-                >
-                  {isGuestAccount ? 'Guest Demo' : 'Google Connected'}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.accountBanner}>
-              <View style={styles.accountBannerCopy}>
-                <Text style={styles.accountBannerTitle}>
-                  {isGuestAccount
-                    ? 'Using Guest / Demo Account'
-                    : profile.accountLabel}
-                </Text>
-                <Text style={styles.accountBannerSub} numberOfLines={1}>
-                  {isGuestAccount
-                    ? 'Sign in with a Google email to personalize your profile.'
-                    : profile.accountEmail}
-                </Text>
-              </View>
-
-              {isGuestAccount ? (
-                <Pressable style={styles.signInBtn} onPress={handleOpenSignIn}>
-                  <Text style={styles.signInBtnText}>Sign In</Text>
-                </Pressable>
-              ) : (
-                <Pressable
-                  style={styles.signOutBtn}
-                  onPress={() => setSignOutConfirmVisible(true)}
-                >
-                  <Text style={styles.signOutBtnText}>Sign Out</Text>
-                </Pressable>
-              )}
-            </View>
-
-            {accountNotice ? (
-              <Text style={styles.noticeText}>{accountNotice}</Text>
-            ) : null}
-
-            {!isGuestAccount ? (
-              <>
-                <Text style={styles.fieldLabel}>Account Email</Text>
-                <TextInput
-                  style={styles.input}
-                  value={emailInput}
-                  onChangeText={(text) => {
-                    setEmailInput(text);
-                    if (errorMsg) setErrorMsg('');
-                  }}
-                  placeholder="name@university.edu"
-                  placeholderTextColor={COLORS.textMuted}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                />
-              </>
-            ) : null}
+            <Text style={styles.sectionLabel}>IDENTITY</Text>
 
             <Text style={styles.fieldLabel}>Username</Text>
             <TextInput
@@ -286,9 +145,13 @@ export function ManageProfileScreen({
                 setNameInput(text);
                 if (errorMsg) setErrorMsg('');
               }}
-              placeholder="Your username"
+              placeholder="Your username (defaults to Student Member)"
               placeholderTextColor={COLORS.textMuted}
             />
+            <Text style={styles.helperText}>
+              Displayed on your Profile header, Live Study Room seat, and Peer
+              Q&A threads.
+            </Text>
           </SectionCard>
 
           {/* Academic Profile */}
@@ -303,9 +166,39 @@ export function ManageProfileScreen({
                 setMajorInput(text);
                 if (errorMsg) setErrorMsg('');
               }}
-              placeholder="e.g. Information Systems Management"
+              placeholder="e.g. Mathematics, Statistics, Computer Science"
               placeholderTextColor={COLORS.textMuted}
             />
+            <View style={styles.tagsWrap}>
+              {ACADEMIC_MAJOR_OPTIONS.map((majorOption) => {
+                const isSelected =
+                  majorInput.trim().toLowerCase() === majorOption.toLowerCase();
+                return (
+                  <Pressable
+                    key={majorOption}
+                    style={[
+                      styles.majorChip,
+                      isSelected && styles.majorChipActive,
+                    ]}
+                    onPress={() => {
+                      setMajorInput(majorOption);
+                      if (errorMsg) setErrorMsg('');
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                  >
+                    <Text
+                      style={[
+                        styles.majorChipText,
+                        isSelected && styles.majorChipTextActive,
+                      ]}
+                    >
+                      {majorOption}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
 
             <Text style={styles.fieldLabel}>Courses (comma-separated)</Text>
             <TextInput
@@ -357,7 +250,7 @@ export function ManageProfileScreen({
             />
 
             <Pressable style={styles.saveBtn} onPress={handleSaveProfile}>
-              <Text style={styles.saveBtnText}>Save Account & Profile</Text>
+              <Text style={styles.saveBtnText}>Save Profile</Text>
             </Pressable>
 
             {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
@@ -366,49 +259,12 @@ export function ManageProfileScreen({
             ) : null}
           </SectionCard>
 
-          {/* Focus Timer & Ambient Sound */}
-          <SectionCard style={styles.card}>
-            <Text style={styles.sectionLabel}>FOCUS TIMER & AMBIENT MIX</Text>
-            <Text style={styles.fieldLabel}>Default Focus Duration</Text>
-            <View style={styles.optionsRow}>
-              {FOCUS_OPTIONS.map((mins) => {
-                const active = profile.defaultFocusMinutes === mins;
-                return (
-                  <Pressable
-                    key={mins}
-                    style={[styles.optionBtn, active && styles.optionBtnActive]}
-                    onPress={() =>
-                      onUpdateProfile({ defaultFocusMinutes: mins })
-                    }
-                  >
-                    <Text
-                      style={[
-                        styles.optionText,
-                        active && styles.optionTextActive,
-                      ]}
-                    >
-                      {mins} min
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Text style={styles.fieldLabel}>Ambient Sound Mixer</Text>
-            <AmbientMixerBar
-              mixer={profile.ambientMixer}
-              expanded={mixerExpanded}
-              onToggleExpand={() => setMixerExpanded((prev) => !prev)}
-              onChange={(ambientMixer) => onUpdateProfile({ ambientMixer })}
-            />
-          </SectionCard>
-
           {/* Reset Demo Data */}
           <SectionCard style={styles.card}>
             <Text style={styles.sectionLabel}>LOCAL DATA</Text>
             <Text style={styles.helperText}>
-              Resetting demo data clears local AsyncStorage and restarts the
-              Studyble onboarding flow.
+              Resetting demo data clears local AsyncStorage and returns to the
+              Studyble welcome screen.
             </Text>
             <Pressable
               style={styles.resetBtn}
@@ -419,40 +275,6 @@ export function ManageProfileScreen({
           </SectionCard>
         </ScrollView>
       </KeyboardAvoidingView>
-
-      {/* Sign Out Confirmation Modal */}
-      <Modal
-        visible={signOutConfirmVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSignOutConfirmVisible(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalEyebrow}>ACCOUNT</Text>
-            <Text style={styles.modalTitle}>Sign Out of Studyble?</Text>
-            <Text style={styles.modalBody}>
-              Signing out returns you to the login screen so you can sign back in
-              with your email & password or create a new Google account. Your
-              saved credentials remain stored locally on this device.
-            </Text>
-            <View style={styles.modalActions}>
-              <Pressable
-                style={styles.modalCancelBtn}
-                onPress={() => setSignOutConfirmVisible(false)}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={styles.modalDangerBtn}
-                onPress={handleConfirmSignOut}
-              >
-                <Text style={styles.modalDangerText}>Sign Out</Text>
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
 
       {/* Reset Demo Data Confirmation Modal */}
       <Modal
@@ -466,9 +288,8 @@ export function ManageProfileScreen({
             <Text style={styles.modalEyebrow}>LOCAL STORAGE</Text>
             <Text style={styles.modalTitle}>Reset Local Demo Data?</Text>
             <Text style={styles.modalBody}>
-              This resets rooms, Peer Q&A, saved accounts, and profile progress
-              back to default demo values and restarts the Studyble onboarding
-              flow.
+              This resets rooms, Peer Q&A, and profile progress back to default
+              demo values and returns to the Studyble welcome screen.
             </Text>
             <View style={styles.modalActions}>
               <Pressable
@@ -486,73 +307,6 @@ export function ManageProfileScreen({
             </View>
           </View>
         </View>
-      </Modal>
-
-      {/* Sign In with Google Modal */}
-      <Modal
-        visible={signInModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setSignInModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalCard}>
-            <Text style={styles.modalEyebrow}>SIGN IN</Text>
-            <Text style={styles.modalTitle}>Connect Google Account</Text>
-            <Text style={styles.modalBody}>
-              Enter your Google account email and username to save them locally
-              with your study profile.
-            </Text>
-
-            <Text style={styles.fieldLabel}>Google Email</Text>
-            <TextInput
-              style={styles.input}
-              value={signInEmailDraft}
-              onChangeText={(text) => {
-                setSignInEmailDraft(text);
-                if (signInError) setSignInError('');
-              }}
-              placeholder="you@gmail.com"
-              placeholderTextColor={COLORS.textMuted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-            />
-
-            <Text style={styles.fieldLabel}>Username</Text>
-            <TextInput
-              style={styles.input}
-              value={signInNameDraft}
-              onChangeText={(text) => {
-                setSignInNameDraft(text);
-                if (signInError) setSignInError('');
-              }}
-              placeholder="Your username"
-              placeholderTextColor={COLORS.textMuted}
-            />
-
-            {signInError ? (
-              <Text style={styles.errorText}>{signInError}</Text>
-            ) : null}
-
-            <View style={styles.modalActions}>
-              <Pressable
-                style={styles.modalCancelBtn}
-                onPress={() => setSignInModalVisible(false)}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={styles.modalConfirmBtn}
-                onPress={handleSubmitSignIn}
-              >
-                <Text style={styles.modalConfirmText}>Sign In</Text>
-              </Pressable>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -595,87 +349,11 @@ const styles = StyleSheet.create({
   card: {
     gap: 10,
   },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
   sectionLabel: {
     fontSize: 11.5,
     fontFamily: FONTS.extraBold,
     letterSpacing: 0.8,
     color: COLORS.sage,
-  },
-  statusPill: {
-    backgroundColor: COLORS.sageSoft,
-    borderWidth: 1,
-    borderColor: COLORS.sage,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
-  statusPillGuest: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderColor: COLORS.border,
-  },
-  statusPillText: {
-    fontSize: 10.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.sage,
-  },
-  statusPillTextGuest: {
-    color: COLORS.textMuted,
-  },
-  accountBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  accountBannerCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  accountBannerTitle: {
-    fontSize: 13,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-  },
-  accountBannerSub: {
-    fontSize: 11.5,
-    fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
-  },
-  signInBtn: {
-    backgroundColor: COLORS.navy,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9,
-  },
-  signInBtnText: {
-    fontSize: 12,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.surface,
-  },
-  signOutBtn: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.danger,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9,
-  },
-  signOutBtnText: {
-    fontSize: 12,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.danger,
   },
   fieldLabel: {
     fontSize: 12,
@@ -702,8 +380,31 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 6,
   },
+  majorChip: {
+    backgroundColor: COLORS.babyPinkSoft,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  majorChipActive: {
+    backgroundColor: COLORS.butterYellow,
+    borderColor: COLORS.butterYellowBorder,
+  },
+  majorChipText: {
+    fontSize: 11,
+    fontFamily: FONTS.bold,
+    color: COLORS.maroon,
+  },
+  majorChipTextActive: {
+    color: COLORS.maroon,
+    fontFamily: FONTS.extraBold,
+  },
   tagPill: {
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.babyPink,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 9,
     paddingVertical: 3.5,
     borderRadius: 999,
@@ -711,7 +412,7 @@ const styles = StyleSheet.create({
   tagPillText: {
     fontSize: 11,
     fontFamily: FONTS.bold,
-    color: COLORS.sage,
+    color: COLORS.maroon,
   },
   interestPill: {
     backgroundColor: COLORS.butterYellowSoft,
@@ -740,31 +441,6 @@ const styles = StyleSheet.create({
     color: COLORS.accentText,
     fontFamily: FONTS.extraBold,
     fontSize: 13,
-  },
-  optionsRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  optionBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surfaceSoft,
-    alignItems: 'center',
-  },
-  optionBtnActive: {
-    backgroundColor: COLORS.butterYellow,
-    borderColor: COLORS.butterYellowBorder,
-  },
-  optionText: {
-    fontSize: 12,
-    fontFamily: FONTS.bold,
-    color: COLORS.textPrimary,
-  },
-  optionTextActive: {
-    color: COLORS.accentText,
   },
   helperText: {
     fontSize: 12.5,
@@ -844,19 +520,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: FONTS.bold,
     color: COLORS.navy,
-  },
-  modalConfirmBtn: {
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 10,
-  },
-  modalConfirmText: {
-    fontSize: 13,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
   },
   modalDangerBtn: {
     backgroundColor: COLORS.danger,

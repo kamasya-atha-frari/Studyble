@@ -173,11 +173,10 @@ export function PrivacySettingsScreen({
               LOCAL STORAGE (ASYNCSTORAGE)
             </Text>
             <Text style={styles.bodyText}>
-              Your username, account credentials, major, courses, interests,
-              Ask availability preference, joined study rooms, Peer Q&A
-              history, earned specialist badges, ambient mixer levels, and
-              anti-farming cooldowns are stored locally on your device via
-              AsyncStorage.
+              Your username, major, courses, interests, Ask availability
+              preference, joined study rooms, Peer Q&A history, earned
+              specialist badges, ambient mixer levels, and anti-farming
+              cooldowns are stored locally on your device via AsyncStorage.
             </Text>
             <Text style={styles.bodyText}>
               You can clear all stored demo data at any time from Manage Profile
@@ -332,9 +331,9 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   statusPill: {
-    backgroundColor: COLORS.butterYellowSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.babyPinkBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -342,6 +341,6 @@ const styles = StyleSheet.create({
   statusPillText: {
     fontSize: 12,
     fontFamily: FONTS.bold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
 });

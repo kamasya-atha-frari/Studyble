@@ -59,13 +59,13 @@ export function ProfileScreen({
               accessibilityRole="button"
               accessibilityLabel="Open Manage Profile"
             >
-              <View style={[styles.rowIconWrap, styles.iconWrapSage]}>
-                <Ionicons name="person-outline" size={18} color={COLORS.sage} />
+              <View style={[styles.rowIconWrap, styles.iconWrapPink]}>
+                <Ionicons name="person-outline" size={18} color={COLORS.maroon} />
               </View>
               <View style={styles.rowCopy}>
                 <Text style={styles.rowTitle}>Manage Profile</Text>
                 <Text style={styles.rowSubtitle} numberOfLines={1}>
-                  Username, email, academic profile & account
+                  Username, major, courses, interests & study goal
                 </Text>
               </View>
               <Ionicons
@@ -90,7 +90,7 @@ export function ProfileScreen({
               accessibilityRole="button"
               accessibilityLabel="Open Study Receipt"
             >
-              <View style={[styles.rowIconWrap, styles.iconWrapCoral]}>
+              <View style={[styles.rowIconWrap, styles.iconWrapButter]}>
                 <Ionicons
                   name="receipt-outline"
                   size={18}
@@ -121,8 +121,8 @@ export function ProfileScreen({
               accessibilityRole="button"
               accessibilityLabel="Open Pro At Certification"
             >
-              <View style={[styles.rowIconWrap, styles.iconWrapSage]}>
-                <Ionicons name="ribbon-outline" size={18} color={COLORS.sage} />
+              <View style={[styles.rowIconWrap, styles.iconWrapPink]}>
+                <Ionicons name="ribbon-outline" size={18} color={COLORS.maroon} />
               </View>
               <View style={styles.rowCopy}>
                 <Text style={styles.rowTitle}>Pro At Certification</Text>
@@ -154,7 +154,7 @@ export function ProfileScreen({
               accessibilityRole="button"
               accessibilityLabel="Open Privacy and Security"
             >
-              <View style={[styles.rowIconWrap, styles.iconWrapNavy]}>
+              <View style={[styles.rowIconWrap, styles.iconWrapButter]}>
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={18}
@@ -185,11 +185,11 @@ export function ProfileScreen({
               accessibilityRole="button"
               accessibilityLabel="Open FAQ"
             >
-              <View style={[styles.rowIconWrap, styles.iconWrapSage]}>
+              <View style={[styles.rowIconWrap, styles.iconWrapPink]}>
                 <Ionicons
                   name="help-circle-outline"
                   size={18}
-                  color={COLORS.sage}
+                  color={COLORS.maroon}
                 />
               </View>
               <View style={styles.rowCopy}>
@@ -234,18 +234,18 @@ const styles = StyleSheet.create({
     height: 104,
     borderRadius: 999,
     borderWidth: 3,
-    borderColor: COLORS.butterYellow,
+    borderColor: COLORS.maroon,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
+    backgroundColor: COLORS.butterYellow,
   },
   avatarInnerCircle: {
-    width: 90,
-    height: 90,
+    width: 88,
+    height: 88,
     borderRadius: 999,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
+    backgroundColor: COLORS.babyPinkSoft,
+    borderWidth: 2,
+    borderColor: COLORS.babyPink,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -293,16 +293,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconWrapSage: {
-    backgroundColor: COLORS.sageSoft,
-  },
-  iconWrapCoral: {
-    backgroundColor: COLORS.butterYellowSoft,
+  iconWrapButter: {
+    backgroundColor: COLORS.butterYellow,
     borderWidth: 1,
     borderColor: COLORS.butterYellowBorder,
   },
-  iconWrapNavy: {
-    backgroundColor: '#E8EEF5',
+  iconWrapPink: {
+    backgroundColor: COLORS.babyPink,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
   },
   rowCopy: {
     flex: 1,

@@ -252,9 +252,9 @@ const styles = StyleSheet.create({
   },
   roomBadge: {
     flexShrink: 1,
-    backgroundColor: COLORS.butterYellowSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 10,
     paddingVertical: 3.5,
     borderRadius: 999,
@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
   roomBadgeText: {
     fontSize: 11,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   askerLine: {
     fontSize: 12.5,
@@ -307,8 +307,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   answerCardVerified: {
-    borderColor: COLORS.sage,
-    backgroundColor: '#FAFDFC',
+    borderColor: COLORS.babyPinkBorder,
+    backgroundColor: '#FFFDFE',
   },
   answerHeader: {
     flexDirection: 'row',
@@ -340,7 +340,9 @@ const styles = StyleSheet.create({
     borderTopColor: COLORS.border,
   },
   verifiedTag: {
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.babyPink,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
@@ -348,10 +350,12 @@ const styles = StyleSheet.create({
   verifiedTagText: {
     fontSize: 11,
     fontFamily: FONTS.extraBold,
-    color: COLORS.sage,
+    color: COLORS.maroon,
   },
   verifyBtn: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 8,
@@ -363,8 +367,8 @@ const styles = StyleSheet.create({
   },
   verifyBtnText: {
     fontSize: 11,
-    fontFamily: FONTS.bold,
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
   verifyBtnTextDisabled: {
     color: COLORS.textMuted,
@@ -401,7 +405,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   errorText: {
-    color: COLORS.coral,
+    color: COLORS.danger,
     fontSize: 12,
     fontFamily: FONTS.semiBold,
     marginTop: 6,

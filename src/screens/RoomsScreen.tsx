@@ -315,10 +315,19 @@ export function RoomsScreen({
           ) : isInterestView ? (
             <View style={styles.emptyWrap}>
               <EmptyStateBox
-                title="No interest groups yet"
-                subtitle="Tap Create Group below to start a new Interest study room."
+                title="No interest rooms selected"
+                subtitle="Add interests in Profile → Manage Profile, or tap Create Group below to start a new Interest room."
                 actionLabel="Create Group"
                 onAction={handleOpenCreateGroup}
+              />
+            </View>
+          ) : selectedCategory === 'Course' ? (
+            <View style={styles.emptyWrap}>
+              <EmptyStateBox
+                title="No courses selected"
+                subtitle="Add your courses in Profile → Manage Profile to see matching live Course study rooms here."
+                actionLabel="Show General Rooms"
+                onAction={() => setSelectedCategory('General')}
               />
             </View>
           ) : (
@@ -493,15 +502,23 @@ const styles = StyleSheet.create({
   },
   brandEyebrow: {
     fontSize: 10,
-    fontFamily: FONTS.bold,
+    fontFamily: FONTS.extraBold,
     letterSpacing: 1.2,
-    color: COLORS.sage,
+    color: COLORS.maroon,
+    backgroundColor: COLORS.babyPink,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 999,
+    overflow: 'hidden',
     textAlign: 'center',
+    marginBottom: 4,
   },
   headerTitle: {
     fontSize: 28,
     fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
+    color: COLORS.maroon,
     textAlign: 'center',
   },
   filterContainer: {
@@ -518,9 +535,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 20,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.babyPinkSoft,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.babyPinkBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -531,11 +548,11 @@ const styles = StyleSheet.create({
   chipText: {
     fontSize: 12,
     fontFamily: FONTS.bold,
-    color: COLORS.textPrimary,
+    color: COLORS.maroon,
     textAlign: 'center',
   },
   chipTextActive: {
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   roomsGrid: {
     width: '100%',
@@ -691,7 +708,8 @@ const styles = StyleSheet.create({
     borderColor: 'transparent',
   },
   presetTileActive: {
-    borderColor: '#14213D',
+    borderColor: COLORS.butterYellow,
+    borderWidth: 2.5,
   },
   presetScrim: {
     backgroundColor: 'rgba(15, 23, 42, 0.48)',

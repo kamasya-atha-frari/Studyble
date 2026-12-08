@@ -390,7 +390,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   badgePill: {
-    backgroundColor: COLORS.butterYellowSoft,
+    backgroundColor: COLORS.butterYellow,
     borderWidth: 1,
     borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 12,
@@ -400,7 +400,7 @@ const styles = StyleSheet.create({
   badgePillText: {
     fontSize: 12,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   emptyBadgeBox: {
     backgroundColor: COLORS.surfaceSoft,
@@ -428,8 +428,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   trackCardUnlocked: {
-    borderColor: COLORS.sage,
-    backgroundColor: '#FAFDFC',
+    borderColor: COLORS.babyPinkBorder,
+    backgroundColor: COLORS.babyPinkSoft,
   },
   trackTop: {
     flexDirection: 'row',
@@ -489,8 +489,8 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   optionItemSelected: {
-    backgroundColor: COLORS.butterYellowSoft,
-    borderColor: COLORS.butterYellowBorder,
+    backgroundColor: COLORS.babyPink,
+    borderColor: COLORS.maroon,
   },
   optionText: {
     fontSize: 13.5,
@@ -498,7 +498,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   optionTextSelected: {
-    color: COLORS.accentText,
+    color: COLORS.maroon,
     fontFamily: FONTS.extraBold,
   },
   quizFooter: {

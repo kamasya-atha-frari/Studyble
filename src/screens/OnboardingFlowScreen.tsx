@@ -12,59 +12,32 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
 import { SectionCard } from '../components/SectionCard';
+import {
+  ACADEMIC_MAJOR_OPTIONS,
+  normalizeUsernameKey,
+} from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
-import { SavedAccount } from '../types/studyble';
 
-export type OnboardingStep =
-  | 'splash'
-  | 'auth'
-  | 'signup'
-  | 'major'
-  | 'courses'
-  | 'interests';
+export type OnboardingStep = 'welcome' | 'major' | 'courses' | 'interests';
+
+export interface OnboardingPayload {
+  studentName: string;
+  jurusan: string;
+  courses: string[];
+  interests: string[];
+}
 
 interface OnboardingFlowScreenProps {
   initialStep?: OnboardingStep;
-  savedAccounts: SavedAccount[];
-  onSaveAccountCredentials: (payload: {
-    email: string;
-    password: string;
-    studentName: string;
-  }) => void;
-  onCompleteAcademicSetup: (payload: {
-    email: string;
-    studentName: string;
-    jurusan: string;
-    courses: string[];
-    interests: string[];
-  }) => void;
-  onLoginExistingAccount: (account: SavedAccount) => void;
+  initialUsername?: string;
+  registeredUsernames: string[];
+  onEnterExistingUser: (username: string) => void;
+  onCompleteNewUserSetup: (payload: OnboardingPayload) => void;
 }
 
-const MIN_PASSWORD_LENGTH = 6;
-const HAS_UPPERCASE_REGEX = /[A-Z]/;
-const COURSE_SELECTED_ORANGE = '#FF6B58';
-
-const DEMO_GOOGLE_ACCOUNTS: ReadonlyArray<{
-  name: string;
-  email: string;
-}> = [
-  { name: 'Aisyah Rahman', email: 'aisyah.rahman@gmail.com' },
-  { name: 'Bima Pratama', email: 'bima.pratama@gmail.com' },
-  { name: 'Nadia Putri', email: 'nadia.putri@gmail.com' },
-];
-
-const MAJOR_OPTIONS: ReadonlyArray<string> = [
-  'Information Systems Management',
-  'Computer Science',
-  'Economics & Business',
-  'Psychology',
-  'Mathematics & Statistics',
-  'Visual Communication Design',
-];
+const MAJOR_OPTIONS: ReadonlyArray<string> = ACADEMIC_MAJOR_OPTIONS;
 
 const COURSES_BY_MAJOR: Record<string, ReadonlyArray<string>> = {
   'Information Systems Management': [
@@ -85,14 +58,23 @@ const COURSES_BY_MAJOR: Record<string, ReadonlyArray<string>> = {
     'Computer Networks',
     'Operating Systems',
   ],
-  'Economics & Business': [
-    'Economics',
-    'Management',
-    'Accounting',
+  Economics: [
+    'Microeconomics',
+    'Macroeconomics',
+    'Econometrics',
     'Statistics',
     'Mathematics',
+    'Public Finance',
+    'International Economics',
+  ],
+  Business: [
+    'Management',
+    'Marketing',
+    'Entrepreneurship',
+    'Accounting',
     'Corporate Finance',
-    'Database Systems',
+    'Business Analysis',
+    'Statistics',
   ],
   Psychology: [
     'Cognitive Psychology',
@@ -102,14 +84,23 @@ const COURSES_BY_MAJOR: Record<string, ReadonlyArray<string>> = {
     'Management',
     'Social Psychology',
   ],
-  'Mathematics & Statistics': [
-    'Mathematics',
-    'Statistics',
-    'Calculus II',
+  Mathematics: [
+    'Calculus',
     'Linear Algebra',
+    'Discrete Mathematics',
+    'Differential Equations',
+    'Real Analysis',
     'Probability',
     'Programming',
-    'Economics',
+  ],
+  Statistics: [
+    'Probability Theory',
+    'Regression Analysis',
+    'Applied Statistics',
+    'Statistical Inference',
+    'Data Analysis',
+    'Linear Algebra',
+    'Programming',
   ],
   'Visual Communication Design': [
     'UI/UX Design',
@@ -144,41 +135,24 @@ const INTEREST_OPTIONS: ReadonlyArray<string> = [
 ];
 
 export function OnboardingFlowScreen({
-  initialStep = 'splash',
-  savedAccounts,
-  onSaveAccountCredentials,
-  onCompleteAcademicSetup,
-  onLoginExistingAccount,
+  initialStep = 'welcome',
+  initialUsername = '',
+  registeredUsernames,
+  onEnterExistingUser,
+  onCompleteNewUserSetup,
 }: OnboardingFlowScreenProps) {
   const [step, setStep] = useState<OnboardingStep>(initialStep);
 
-  // Splash animation
-  const splashOpacity = useRef(new Animated.Value(0)).current;
-  const splashScale = useRef(new Animated.Value(0.92)).current;
+  // Entrance animation for the opening welcome view
+  const heroOpacity = useRef(new Animated.Value(0)).current;
+  const heroScale = useRef(new Animated.Value(0.95)).current;
 
-  // Step 2: Existing Email/Password Login on Auth Screen
-  const [loginEmail, setLoginEmail] = useState<string>('');
-  const [loginPassword, setLoginPassword] = useState<string>('');
-  const [showLoginPassword, setShowLoginPassword] = useState<boolean>(false);
-  const [loginError, setLoginError] = useState<string>('');
+  // Step 1: Required Username entry on every app open
+  const [username, setUsername] = useState<string>(initialUsername.trim());
+  const [usernameError, setUsernameError] = useState<string>('');
 
-  // Step 3: Sign Up with Google Screen (Email + Create Password + Confirm Password)
-  const [pendingName, setPendingName] = useState<string>(
-    DEMO_GOOGLE_ACCOUNTS[0].name
-  );
-  const [pendingEmail, setPendingEmail] = useState<string>(
-    DEMO_GOOGLE_ACCOUNTS[0].email
-  );
-  const [newPassword, setNewPassword] = useState<string>('');
-  const [confirmPassword, setConfirmPassword] = useState<string>('');
-  const [showNewPassword, setShowNewPassword] = useState<boolean>(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
-  const [signupError, setSignupError] = useState<string>('');
-
-  // Step 4-6: Major (Jurusan) -> Course -> Interest
+  // Academic setup for new (unregistered) usernames: Major -> Courses -> Interests
   const [selectedMajor, setSelectedMajor] = useState<string>(MAJOR_OPTIONS[0]);
-  const [majorError, setMajorError] = useState<string>('');
-
   const [selectedCourses, setSelectedCourses] = useState<string[]>([]);
   const [customCourse, setCustomCourse] = useState<string>('');
   const [courseError, setCourseError] = useState<string>('');
@@ -191,33 +165,40 @@ export function OnboardingFlowScreen({
     setStep(initialStep);
   }, [initialStep]);
 
-  // Animate brand splash and gently transition into Auth
   useEffect(() => {
-    if (step !== 'splash') return;
-    splashOpacity.setValue(0);
-    splashScale.setValue(0.92);
+    setUsername(initialUsername.trim());
+    setUsernameError('');
+  }, [initialUsername]);
+
+  useEffect(() => {
+    if (step !== 'welcome') return;
+    heroOpacity.setValue(0);
+    heroScale.setValue(0.95);
 
     Animated.parallel([
-      Animated.timing(splashOpacity, {
+      Animated.timing(heroOpacity, {
         toValue: 1,
-        duration: 550,
+        duration: 420,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
-      Animated.spring(splashScale, {
+      Animated.spring(heroScale, {
         toValue: 1,
         friction: 7,
-        tension: 90,
+        tension: 95,
         useNativeDriver: true,
       }),
     ]).start();
+  }, [step, heroOpacity, heroScale]);
 
-    const timer = setTimeout(() => {
-      setStep((prev) => (prev === 'splash' ? 'auth' : prev));
-    }, 1800);
-
-    return () => clearTimeout(timer);
-  }, [step, splashOpacity, splashScale]);
+  const matchedRegisteredName = useMemo(() => {
+    const key = normalizeUsernameKey(username);
+    if (!key) return null;
+    return (
+      registeredUsernames.find((name) => normalizeUsernameKey(name) === key) ??
+      null
+    );
+  }, [username, registeredUsernames]);
 
   const availableCourses = useMemo(() => {
     const majorCourses = COURSES_BY_MAJOR[selectedMajor] ?? CORE_COURSES;
@@ -231,117 +212,31 @@ export function OnboardingFlowScreen({
     [selectedInterests]
   );
 
-  const handleStartGoogleSignUp = () => {
-    const unusedDemo =
-      DEMO_GOOGLE_ACCOUNTS.find(
-        (demo) => !savedAccounts.some((acc) => acc.email === demo.email)
-      ) ?? DEMO_GOOGLE_ACCOUNTS[0];
+  const handleSubmitUsername = () => {
+    const clean = username.trim();
+    if (!clean) {
+      setUsernameError('Please enter a username to continue.');
+      return;
+    }
 
-    setPendingName(unusedDemo.name);
-    setPendingEmail(unusedDemo.email);
-    setNewPassword('');
-    setConfirmPassword('');
-    setShowNewPassword(false);
-    setShowConfirmPassword(false);
-    setSignupError('');
+    setUsernameError('');
+
+    // Returning / registered username -> load saved profile & go straight to Study Rooms
+    if (matchedRegisteredName) {
+      onEnterExistingUser(matchedRegisteredName);
+      return;
+    }
+
+    // New / unregistered username -> complete Major, Courses & Interests setup
+    setUsername(clean);
+    setSelectedMajor(MAJOR_OPTIONS[0]);
     setSelectedCourses([]);
-    setSelectedInterests([]);
-    setStep('signup');
-  };
-
-  const handleEmailLogin = () => {
-    const cleanEmail = loginEmail.trim().toLowerCase();
-    const rawPass = loginPassword;
-
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setLoginError('Please enter a valid email address.');
-      return;
-    }
-    if (!rawPass) {
-      setLoginError('Please enter your password.');
-      return;
-    }
-
-    const matched = savedAccounts.find((acc) => acc.email === cleanEmail);
-    if (!matched) {
-      setLoginError(
-        'No account found for this email. Tap Sign up with Google above to create one.'
-      );
-      return;
-    }
-    if (matched.password !== rawPass) {
-      setLoginError('Incorrect password. Please check your password and try again.');
-      return;
-    }
-
-    setLoginError('');
-    if (!matched.onboardingCompleted) {
-      setPendingEmail(matched.email);
-      setPendingName(matched.studentName);
-      setSelectedMajor(matched.jurusan || MAJOR_OPTIONS[0]);
-      setSelectedCourses(matched.courses);
-      setSelectedInterests(matched.interests);
-      setStep('major');
-      return;
-    }
-
-    onLoginExistingAccount(matched);
-  };
-
-  const handleSubmitGoogleSignUp = () => {
-    const cleanName = pendingName.trim();
-    const cleanEmail = pendingEmail.trim().toLowerCase();
-
-    if (!cleanName) {
-      setSignupError('Please enter your username.');
-      return;
-    }
-    if (!cleanEmail || !cleanEmail.includes('@') || !cleanEmail.includes('.')) {
-      setSignupError('Please enter a valid Google email address.');
-      return;
-    }
-    const existing = savedAccounts.find((acc) => acc.email === cleanEmail);
-    if (existing) {
-      setSignupError(
-        'This email already has an account. Go back to log in with your email & password, or pick another email.'
-      );
-      setLoginEmail(cleanEmail);
-      return;
-    }
-    if (
-      newPassword.length < MIN_PASSWORD_LENGTH ||
-      !HAS_UPPERCASE_REGEX.test(newPassword)
-    ) {
-      setSignupError(
-        `Password must be at least ${MIN_PASSWORD_LENGTH} characters and include at least 1 uppercase letter (A–Z).`
-      );
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setSignupError('Passwords do not match. Please re-enter to confirm.');
-      return;
-    }
-
-    setSignupError('');
-    setPendingName(cleanName);
-    setPendingEmail(cleanEmail);
-    onSaveAccountCredentials({
-      email: cleanEmail,
-      password: newPassword,
-      studentName: cleanName,
-    });
-    setMajorError('');
-    setStep('major');
-  };
-
-  const handleContinueFromMajor = () => {
-    if (!selectedMajor.trim()) {
-      setMajorError('Please select your major.');
-      return;
-    }
-    setMajorError('');
+    setCustomCourse('');
     setCourseError('');
-    setStep('courses');
+    setSelectedInterests([]);
+    setCustomInterest('');
+    setInterestError('');
+    setStep('major');
   };
 
   const toggleCourse = (course: string) => {
@@ -356,7 +251,9 @@ export function OnboardingFlowScreen({
   const handleAddCustomCourse = () => {
     const clean = customCourse.trim();
     if (!clean) return;
-    if (!selectedCourses.includes(clean)) {
+    if (
+      !selectedCourses.some((c) => c.toLowerCase() === clean.toLowerCase())
+    ) {
       setSelectedCourses((prev) => [...prev, clean]);
     }
     setCustomCourse('');
@@ -385,67 +282,38 @@ export function OnboardingFlowScreen({
   const handleAddCustomInterest = () => {
     const clean = customInterest.trim();
     if (!clean) return;
-    if (!selectedInterests.includes(clean)) {
+    if (
+      !selectedInterests.some((i) => i.toLowerCase() === clean.toLowerCase())
+    ) {
       setSelectedInterests((prev) => [...prev, clean]);
     }
     setCustomInterest('');
     if (interestError) setInterestError('');
   };
 
-  const handleFinishAcademicSetup = () => {
+  const handleFinishNewUserSetup = () => {
+    const cleanName = username.trim();
+    if (!cleanName) {
+      setStep('welcome');
+      setUsernameError('Please enter a username to continue.');
+      return;
+    }
     if (selectedInterests.length === 0) {
       setInterestError('Please select at least 1 interest to continue.');
       return;
     }
 
     setInterestError('');
-    onCompleteAcademicSetup({
-      email: pendingEmail,
-      studentName: pendingName,
-      jurusan: selectedMajor,
+    onCompleteNewUserSetup({
+      studentName: cleanName,
+      jurusan: selectedMajor.trim() || MAJOR_OPTIONS[0],
       courses: selectedCourses,
       interests: selectedInterests,
     });
   };
 
-  // STEP 1: Brand Splash Screen ("studyble")
-  if (step === 'splash') {
-    return (
-      <SafeAreaView style={styles.splashSafeArea}>
-        <Pressable
-          style={styles.splashPressable}
-          onPress={() => setStep('auth')}
-          accessibilityRole="button"
-          accessibilityLabel="Continue from studyble splash screen"
-        >
-          <Animated.View
-            style={[
-              styles.splashContent,
-              {
-                opacity: splashOpacity,
-                transform: [{ scale: splashScale }],
-              },
-            ]}
-          >
-            <View style={styles.splashBadge}>
-              <Text style={styles.splashBadgeText}>CO-WORKING STUDY SPACE</Text>
-            </View>
-            <Text style={styles.splashWordmark}>studyble</Text>
-            <Text style={styles.splashTagline}>
-              Calm focus tables, peer Q&A, and study accountability
-            </Text>
-
-            <View style={styles.splashContinuePill}>
-              <Text style={styles.splashContinueText}>Get Started →</Text>
-            </View>
-          </Animated.View>
-        </Pressable>
-      </SafeAreaView>
-    );
-  }
-
-  // STEP 2: Account Creation (Google) & Existing Email/Password Login on the SAME Screen
-  if (step === 'auth') {
+  // STEP 1: Clean "studyble" Opening / Username Entry View
+  if (step === 'welcome') {
     return (
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
@@ -453,349 +321,67 @@ export function OnboardingFlowScreen({
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           <ScrollView
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={styles.welcomeScrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.brandHeader}>
-              <Text style={styles.brandWordmarkSmall}>studyble</Text>
-              <Text style={styles.pageTitle}>Welcome to Studyble</Text>
-              <Text style={styles.pageSubtitle}>
-                Create an account with Google or log in with your email & password
-              </Text>
-            </View>
-
-            {/* Google Account Creation CTA — navigates directly to Sign-Up screen */}
-            <SectionCard style={styles.card}>
-              <Text style={styles.sectionEyebrow}>NEW ACCOUNT</Text>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.googleBtn,
-                  pressed && styles.btnPressed,
-                ]}
-                onPress={handleStartGoogleSignUp}
-                accessibilityRole="button"
-                accessibilityLabel="Sign up with Google"
-              >
-                <View style={styles.googleIconBox}>
-                  <Text style={styles.googleIconText}>G</Text>
-                </View>
-                <Text style={styles.googleBtnText}>Sign up with Google</Text>
-              </Pressable>
-            </SectionCard>
-
-            {/* Divider */}
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or log in with email</Text>
-              <View style={styles.dividerLine} />
-            </View>
-
-            {/* Existing Email & Password Login Card */}
-            <SectionCard style={styles.card}>
-              <Text style={styles.sectionEyebrow}>EXISTING ACCOUNT LOGIN</Text>
-
-              {savedAccounts.length > 0 ? (
-                <View style={styles.savedQuickWrap}>
-                  <Text style={styles.savedQuickLabel}>Saved accounts:</Text>
-                  <View style={styles.chipsWrap}>
-                    {savedAccounts.map((acc) => (
-                      <Pressable
-                        key={acc.email}
-                        style={styles.savedAccountChip}
-                        onPress={() => {
-                          setLoginEmail(acc.email);
-                          setLoginError('');
-                        }}
-                      >
-                        <Text style={styles.savedAccountChipText}>
-                          {acc.email}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
-              ) : null}
-
-              <Text style={styles.fieldLabel}>Email</Text>
-              <TextInput
-                style={styles.input}
-                value={loginEmail}
-                onChangeText={(text) => {
-                  setLoginEmail(text);
-                  if (loginError) setLoginError('');
-                }}
-                placeholder="you@gmail.com"
-                placeholderTextColor={COLORS.textMuted}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-
-              <Text style={styles.fieldLabel}>Password</Text>
-              <View style={styles.passwordInputRow}>
-                <TextInput
-                  style={[styles.input, styles.passwordInput]}
-                  value={loginPassword}
-                  onChangeText={(text) => {
-                    setLoginPassword(text);
-                    if (loginError) setLoginError('');
-                  }}
-                  placeholder="Enter your password"
-                  placeholderTextColor={COLORS.textMuted}
-                  secureTextEntry={!showLoginPassword}
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  onSubmitEditing={handleEmailLogin}
-                />
-                <Pressable
-                  style={styles.toggleSecretBtn}
-                  onPress={() => setShowLoginPassword((prev) => !prev)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    showLoginPassword ? 'Hide password' : 'Show password'
-                  }
-                >
-                  <Ionicons
-                    name={showLoginPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={20}
-                    color={COLORS.navy}
-                  />
-                </Pressable>
-              </View>
-
-              {loginError ? (
-                <Text style={styles.errorText}>{loginError}</Text>
-              ) : null}
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.primaryNavyBtn,
-                  pressed && styles.btnPressed,
-                ]}
-                onPress={handleEmailLogin}
-              >
-                <Text style={styles.primaryBtnText}>Log In</Text>
-              </Pressable>
-            </SectionCard>
-          </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    );
-  }
-
-  // STEP 3: Sign Up with Google Screen (Email + Create Password + Confirm Password)
-  if (step === 'signup') {
-    const cleanEmail = pendingEmail.trim();
-    const emailOk = cleanEmail.includes('@') && cleanEmail.includes('.');
-    const lengthOk = newPassword.length >= MIN_PASSWORD_LENGTH;
-    const uppercaseOk = HAS_UPPERCASE_REGEX.test(newPassword);
-    const matchOk =
-      confirmPassword.length > 0 && newPassword === confirmPassword;
-
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <Pressable
-              style={styles.backLink}
-              onPress={() => setStep('auth')}
+            <Animated.View
+              style={[
+                styles.heroHeader,
+                {
+                  opacity: heroOpacity,
+                  transform: [{ scale: heroScale }],
+                },
+              ]}
             >
-              <Text style={styles.backLinkText}>← Back to Login</Text>
-            </Pressable>
-
-            <View style={styles.brandHeader}>
-              <Text style={styles.stepPill}>STEP 1 OF 4</Text>
-              <Text style={styles.pageTitle}>Sign Up with Google</Text>
-              <Text style={styles.pageSubtitle}>
-                Confirm your Google email and create a password for your Studyble
-                account
+              <View style={styles.splashBadge}>
+                <Text style={styles.splashBadgeText}>STUDY CO-WORKING</Text>
+              </View>
+              <Text style={styles.splashWordmark}>studyble</Text>
+              <Text style={styles.splashTagline}>
+                Calm virtual study rooms, shared focus blocks & friendly peer
+                Q&A
               </Text>
-            </View>
+            </Animated.View>
 
             <SectionCard style={styles.card}>
-              <Text style={styles.sectionEyebrow}>GOOGLE ACCOUNT</Text>
-              <View style={styles.chipsWrap}>
-                {DEMO_GOOGLE_ACCOUNTS.map((demo) => {
-                  const selected =
-                    pendingEmail.trim().toLowerCase() === demo.email;
-                  return (
-                    <Pressable
-                      key={demo.email}
-                      style={[
-                        styles.demoGoogleChip,
-                        selected && styles.demoGoogleChipActive,
-                      ]}
-                      onPress={() => {
-                        setPendingName(demo.name);
-                        setPendingEmail(demo.email);
-                        if (signupError) setSignupError('');
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.demoGoogleChipText,
-                          selected && styles.demoGoogleChipTextActive,
-                        ]}
-                      >
-                        {demo.email}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <Text style={styles.sectionEyebrow}>ENTER STUDYBLE</Text>
+              <Text style={styles.cardTitle}>Enter your username</Text>
+              <Text style={styles.helperText}>
+                Enter your username to jump into Study Rooms or set up a new
+                profile.
+              </Text>
 
               <Text style={styles.fieldLabel}>Username</Text>
               <TextInput
-                style={styles.input}
-                value={pendingName}
+                style={[styles.input, usernameError ? styles.inputError : null]}
+                value={username}
                 onChangeText={(text) => {
-                  setPendingName(text);
-                  if (signupError) setSignupError('');
+                  setUsername(text);
+                  if (usernameError) setUsernameError('');
                 }}
-                placeholder="Your username"
+                placeholder="e.g. Alex, Maya, Nadia"
                 placeholderTextColor={COLORS.textMuted}
+                autoCapitalize="words"
+                returnKeyType="done"
+                onSubmitEditing={handleSubmitUsername}
+                accessibilityLabel="Username"
               />
 
-              <Text style={styles.fieldLabel}>Email</Text>
-              <TextInput
-                style={styles.input}
-                value={pendingEmail}
-                onChangeText={(text) => {
-                  setPendingEmail(text);
-                  if (signupError) setSignupError('');
-                }}
-                placeholder="you@gmail.com"
-                placeholderTextColor={COLORS.textMuted}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-
-              <Text style={styles.fieldLabel}>Create Password</Text>
-              <View style={styles.passwordInputRow}>
-                <TextInput
-                  style={[styles.input, styles.passwordInput]}
-                  value={newPassword}
-                  onChangeText={(text) => {
-                    setNewPassword(text);
-                    if (signupError) setSignupError('');
-                  }}
-                  placeholder="Min. 6 chars & 1 uppercase (A–Z)"
-                  placeholderTextColor={COLORS.textMuted}
-                  secureTextEntry={!showNewPassword}
-                  autoCapitalize="none"
-                />
-                <Pressable
-                  style={styles.toggleSecretBtn}
-                  onPress={() => setShowNewPassword((prev) => !prev)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    showNewPassword ? 'Hide password' : 'Show password'
-                  }
-                >
-                  <Ionicons
-                    name={showNewPassword ? 'eye-off-outline' : 'eye-outline'}
-                    size={20}
-                    color={COLORS.navy}
-                  />
-                </Pressable>
-              </View>
-
-              <Text style={styles.fieldLabel}>Confirm Password</Text>
-              <View style={styles.passwordInputRow}>
-                <TextInput
-                  style={[styles.input, styles.passwordInput]}
-                  value={confirmPassword}
-                  onChangeText={(text) => {
-                    setConfirmPassword(text);
-                    if (signupError) setSignupError('');
-                  }}
-                  placeholder="Re-enter your password"
-                  placeholderTextColor={COLORS.textMuted}
-                  secureTextEntry={!showConfirmPassword}
-                  autoCapitalize="none"
-                  returnKeyType="done"
-                  onSubmitEditing={handleSubmitGoogleSignUp}
-                />
-                <Pressable
-                  style={styles.toggleSecretBtn}
-                  onPress={() => setShowConfirmPassword((prev) => !prev)}
-                  hitSlop={6}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    showConfirmPassword
-                      ? 'Hide confirm password'
-                      : 'Show confirm password'
-                  }
-                >
-                  <Ionicons
-                    name={
-                      showConfirmPassword ? 'eye-off-outline' : 'eye-outline'
-                    }
-                    size={20}
-                    color={COLORS.navy}
-                  />
-                </Pressable>
-              </View>
-
-              <View style={styles.checklistWrap}>
-                <Text
-                  style={[
-                    styles.checkItem,
-                    emailOk && styles.checkItemPassed,
-                  ]}
-                >
-                  {emailOk ? '✓' : '○'} Valid Google email address
-                </Text>
-                <Text
-                  style={[
-                    styles.checkItem,
-                    lengthOk && styles.checkItemPassed,
-                  ]}
-                >
-                  {lengthOk ? '✓' : '○'} At least {MIN_PASSWORD_LENGTH}{' '}
-                  characters
-                </Text>
-                <Text
-                  style={[
-                    styles.checkItem,
-                    uppercaseOk && styles.checkItemPassed,
-                  ]}
-                >
-                  {uppercaseOk ? '✓' : '○'} At least 1 uppercase letter (A–Z)
-                </Text>
-                <Text
-                  style={[
-                    styles.checkItem,
-                    matchOk && styles.checkItemPassed,
-                  ]}
-                >
-                  {matchOk ? '✓' : '○'} Passwords match
-                </Text>
-              </View>
-
-              {signupError ? (
-                <Text style={styles.errorText}>{signupError}</Text>
+              {usernameError ? (
+                <Text style={styles.errorText}>{usernameError}</Text>
               ) : null}
 
               <Pressable
                 style={({ pressed }) => [
-                  styles.primarySageBtn,
+                  styles.primaryButterBtn,
                   pressed && styles.btnPressed,
                 ]}
-                onPress={handleSubmitGoogleSignUp}
+                onPress={handleSubmitUsername}
+                accessibilityRole="button"
+                accessibilityLabel="Continue"
               >
-                <Text style={styles.primaryButterBtnText}>
-                  Create Account & Continue →
-                </Text>
+                <Text style={styles.primaryButterBtnText}>Continue →</Text>
               </Pressable>
             </SectionCard>
           </ScrollView>
@@ -804,7 +390,7 @@ export function OnboardingFlowScreen({
     );
   }
 
-  // STEP 4: Major Selection Screen (Step 2 of 4)
+  // STEP 2 (New User): Major Selection
   if (step === 'major') {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -814,42 +400,39 @@ export function OnboardingFlowScreen({
         >
           <Pressable
             style={styles.backLink}
-            onPress={() => setStep('signup')}
+            onPress={() => setStep('welcome')}
           >
-            <Text style={styles.backLinkText}>← Back to Sign Up</Text>
+            <Text style={styles.backLinkText}>← Back to Username</Text>
           </Pressable>
 
           <View style={styles.brandHeader}>
-            <Text style={styles.stepPill}>STEP 2 OF 4</Text>
+            <Text style={styles.stepPill}>STEP 1 OF 3</Text>
             <Text style={styles.pageTitle}>Choose Your Major</Text>
             <Text style={styles.pageSubtitle}>
-              Select your current major so we can set up your live study room
-              and recommend matching courses
+              Hi {username.trim()}! Pick your major so we can prepare your live
+              study room and suggest matching courses
             </Text>
           </View>
 
           <SectionCard style={styles.card}>
             <Text style={styles.sectionEyebrow}>ACADEMIC MAJOR</Text>
             <Text style={styles.helperText}>
-              Pick your study program from the list below:
+              Select your study program from the list below:
             </Text>
 
             <View style={styles.pickerContainer}>
               <Picker
                 selectedValue={selectedMajor}
-                onValueChange={(value) => {
-                  setSelectedMajor(String(value));
-                  if (majorError) setMajorError('');
-                }}
+                onValueChange={(value) => setSelectedMajor(String(value))}
                 style={styles.picker}
-                dropdownIconColor={COLORS.navy}
+                dropdownIconColor={COLORS.maroon}
               >
                 {MAJOR_OPTIONS.map((major) => (
                   <Picker.Item
                     key={major}
                     label={major}
                     value={major}
-                    color={COLORS.navy}
+                    color={COLORS.maroon}
                   />
                 ))}
               </Picker>
@@ -861,18 +444,19 @@ export function OnboardingFlowScreen({
               </Text>
             </View>
 
-            {majorError ? (
-              <Text style={styles.errorText}>{majorError}</Text>
-            ) : null}
-
             <Pressable
               style={({ pressed }) => [
-                styles.primaryNavyBtn,
+                styles.primaryButterBtn,
                 pressed && styles.btnPressed,
               ]}
-              onPress={handleContinueFromMajor}
+              onPress={() => {
+                setCourseError('');
+                setStep('courses');
+              }}
             >
-              <Text style={styles.primaryBtnText}>Continue to Courses →</Text>
+              <Text style={styles.primaryButterBtnText}>
+                Continue to Courses →
+              </Text>
             </Pressable>
           </SectionCard>
         </ScrollView>
@@ -880,7 +464,7 @@ export function OnboardingFlowScreen({
     );
   }
 
-  // STEP 5: Course Selection Screen Matching Major Step Structure (Cream -> Orange Buttons)
+  // STEP 3 (New User): Course Selection
   if (step === 'courses') {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -901,7 +485,7 @@ export function OnboardingFlowScreen({
             </Pressable>
 
             <View style={styles.brandHeader}>
-              <Text style={styles.stepPill}>STEP 3 OF 4</Text>
+              <Text style={styles.stepPill}>STEP 2 OF 3</Text>
               <Text style={styles.pageTitle}>Choose Your Courses</Text>
               <Text style={styles.pageSubtitle}>
                 Tap the courses you are studying for {selectedMajor}
@@ -916,7 +500,8 @@ export function OnboardingFlowScreen({
                 </Text>
               </View>
               <Text style={styles.helperText}>
-                Select at least one course below (tap to toggle):
+                Select at least 1 course below to create your live Course study
+                rooms:
               </Text>
 
               <View style={styles.courseButtonsGrid}>
@@ -976,12 +561,12 @@ export function OnboardingFlowScreen({
 
               <Pressable
                 style={({ pressed }) => [
-                  styles.primaryNavyBtn,
+                  styles.primaryButterBtn,
                   pressed && styles.btnPressed,
                 ]}
                 onPress={handleContinueFromCourses}
               >
-                <Text style={styles.primaryBtnText}>
+                <Text style={styles.primaryButterBtnText}>
                   Continue to Interests →
                 </Text>
               </Pressable>
@@ -992,7 +577,7 @@ export function OnboardingFlowScreen({
     );
   }
 
-  // STEP 6: Interest Selection Screen (Step 4 of 4)
+  // STEP 4 (New User): Interest Selection
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
@@ -1012,7 +597,7 @@ export function OnboardingFlowScreen({
           </Pressable>
 
           <View style={styles.brandHeader}>
-            <Text style={styles.stepPill}>STEP 4 OF 4</Text>
+            <Text style={styles.stepPill}>STEP 3 OF 3</Text>
             <Text style={styles.pageTitle}>Choose Your Interests</Text>
             <Text style={styles.pageSubtitle}>
               Pick the topics and interest groups you want to explore
@@ -1027,7 +612,7 @@ export function OnboardingFlowScreen({
               </Text>
             </View>
             <Text style={styles.helperText}>
-              Select at least one interest below or add your own:
+              Select at least 1 interest below or add your own:
             </Text>
 
             <View style={styles.chipsWrap}>
@@ -1038,7 +623,7 @@ export function OnboardingFlowScreen({
                     key={interest}
                     style={[
                       styles.selectChip,
-                      active && styles.selectChipCoralActive,
+                      active && styles.selectChipActive,
                     ]}
                     onPress={() => toggleInterest(interest)}
                     accessibilityRole="button"
@@ -1082,13 +667,12 @@ export function OnboardingFlowScreen({
             <Pressable
               style={({ pressed }) => [
                 styles.primaryButterBtn,
-                styles.finishBtn,
                 pressed && styles.btnPressed,
               ]}
-              onPress={handleFinishAcademicSetup}
+              onPress={handleFinishNewUserSetup}
             >
               <Text style={styles.primaryButterBtnText}>
-                Enter Study Room →
+                Enter Study Rooms →
               </Text>
             </Pressable>
           </SectionCard>
@@ -1106,25 +690,22 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.cream,
   },
-  splashSafeArea: {
-    flex: 1,
-    backgroundColor: COLORS.cream,
-  },
-  splashPressable: {
-    flex: 1,
+  welcomeScrollContent: {
+    flexGrow: 1,
     justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 28,
+    paddingHorizontal: 18,
+    paddingVertical: 28,
+    gap: 20,
   },
-  splashContent: {
+  heroHeader: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    gap: 8,
   },
   splashBadge: {
-    backgroundColor: COLORS.butterYellow,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 14,
     paddingVertical: 5,
     borderRadius: 999,
@@ -1133,33 +714,21 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontFamily: FONTS.extraBold,
     letterSpacing: 1.4,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   splashWordmark: {
     fontSize: 48,
     fontFamily: FONTS.extraBold,
     letterSpacing: -1.2,
-    color: COLORS.navy,
+    color: COLORS.maroon,
   },
   splashTagline: {
-    fontSize: 14,
+    fontSize: 13.5,
     fontFamily: FONTS.semiBold,
     color: COLORS.textMuted,
     textAlign: 'center',
-    maxWidth: 270,
+    maxWidth: 290,
     lineHeight: 20,
-  },
-  splashContinuePill: {
-    marginTop: 18,
-    backgroundColor: COLORS.navy,
-    paddingHorizontal: 22,
-    paddingVertical: 11,
-    borderRadius: 999,
-  },
-  splashContinueText: {
-    fontSize: 13.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.cream,
   },
   scrollContent: {
     paddingHorizontal: 16,
@@ -1174,36 +743,30 @@ const styles = StyleSheet.create({
   backLinkText: {
     fontSize: 13.5,
     fontFamily: FONTS.bold,
-    color: COLORS.navy,
+    color: COLORS.maroon,
   },
   brandHeader: {
     alignItems: 'center',
     gap: 5,
     marginBottom: 4,
   },
-  brandWordmarkSmall: {
-    fontSize: 20,
-    fontFamily: FONTS.extraBold,
-    letterSpacing: -0.4,
-    color: COLORS.sage,
-  },
   stepPill: {
     fontSize: 10.5,
     fontFamily: FONTS.extraBold,
     letterSpacing: 1,
-    color: COLORS.accentText,
-    backgroundColor: COLORS.butterYellow,
+    color: COLORS.butterYellow,
+    backgroundColor: COLORS.maroon,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    borderColor: COLORS.maroon,
+    paddingHorizontal: 12,
+    paddingVertical: 3.5,
     borderRadius: 999,
     overflow: 'hidden',
   },
   pageTitle: {
     fontSize: 24,
     fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
+    color: COLORS.maroon,
     textAlign: 'center',
   },
   pageSubtitle: {
@@ -1211,11 +774,16 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 19,
     maxWidth: 320,
   },
   card: {
     gap: 11,
+  },
+  cardTitle: {
+    fontSize: 19,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.maroon,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -1232,7 +800,7 @@ const styles = StyleSheet.create({
   selectionCountText: {
     fontSize: 11.5,
     fontFamily: FONTS.extraBold,
-    color: COURSE_SELECTED_ORANGE,
+    color: COLORS.maroon,
   },
   helperText: {
     fontSize: 12.5,
@@ -1240,99 +808,10 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
     lineHeight: 18,
   },
-  googleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.navy,
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
-  googleIconBox: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  googleIconText: {
-    fontSize: 13,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
-  },
-  googleBtnText: {
-    fontSize: 14.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-  },
-  demoGoogleChip: {
-    backgroundColor: COLORS.cream,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-  },
-  demoGoogleChipActive: {
-    backgroundColor: COLORS.butterYellowSoft,
-    borderColor: COLORS.butterYellowBorder,
-  },
-  demoGoogleChipText: {
-    fontSize: 11.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.textMuted,
-  },
-  demoGoogleChipTextActive: {
-    color: COLORS.accentText,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 6,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: COLORS.border,
-  },
-  dividerText: {
-    fontSize: 12,
-    fontFamily: FONTS.bold,
-    color: COLORS.textMuted,
-  },
-  savedQuickWrap: {
-    gap: 6,
-  },
-  savedQuickLabel: {
-    fontSize: 11.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.textMuted,
-  },
-  savedAccountChip: {
-    backgroundColor: COLORS.sageSoft,
-    borderWidth: 1,
-    borderColor: COLORS.sage,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  savedAccountChipText: {
-    fontSize: 11.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.sage,
-  },
   fieldLabel: {
     fontSize: 12,
     fontFamily: FONTS.bold,
-    color: COLORS.navy,
+    color: COLORS.maroon,
   },
   input: {
     backgroundColor: COLORS.surfaceSoft,
@@ -1345,55 +824,14 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     color: COLORS.textPrimary,
   },
-  passwordInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  inputError: {
+    borderColor: COLORS.danger,
   },
-  passwordInput: {
-    flex: 1,
-  },
-  toggleSecretBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  accountSummaryBox: {
-    backgroundColor: COLORS.sageSoft,
-    borderWidth: 1,
-    borderColor: COLORS.sage,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 2,
-  },
-  accountSummaryName: {
-    fontSize: 14,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-  },
-  accountSummaryEmail: {
+  errorText: {
     fontSize: 12,
-    fontFamily: FONTS.semiBold,
-    color: COLORS.sage,
-  },
-  checklistWrap: {
-    gap: 4,
-    paddingVertical: 2,
-  },
-  checkItem: {
-    fontSize: 12,
-    fontFamily: FONTS.semiBold,
-    color: COLORS.textMuted,
-  },
-  checkItemPassed: {
-    color: COLORS.sage,
     fontFamily: FONTS.bold,
+    color: COLORS.danger,
+    lineHeight: 17,
   },
   pickerContainer: {
     backgroundColor: COLORS.cream,
@@ -1403,12 +841,12 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   picker: {
-    color: COLORS.navy,
+    color: COLORS.maroon,
   },
   selectedPreviewPill: {
-    backgroundColor: COLORS.butterYellowSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.babyPinkBorder,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -1416,7 +854,7 @@ const styles = StyleSheet.create({
   selectedPreviewText: {
     fontSize: 12.5,
     fontFamily: FONTS.bold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   courseButtonsGrid: {
     flexDirection: 'row',
@@ -1430,15 +868,15 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     paddingHorizontal: 14,
     borderRadius: 14,
-    backgroundColor: COLORS.cream,
+    backgroundColor: COLORS.babyPinkSoft,
     borderWidth: 1.5,
-    borderColor: COLORS.border,
+    borderColor: COLORS.babyPinkBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   courseButtonSelected: {
-    backgroundColor: COURSE_SELECTED_ORANGE,
-    borderColor: COURSE_SELECTED_ORANGE,
+    backgroundColor: COLORS.maroon,
+    borderColor: COLORS.maroon,
   },
   courseButtonPressed: {
     opacity: 0.9,
@@ -1447,11 +885,11 @@ const styles = StyleSheet.create({
   courseButtonText: {
     fontSize: 13.5,
     fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
+    color: COLORS.maroon,
     textAlign: 'center',
   },
   courseButtonTextSelected: {
-    color: '#FFFFFF',
+    color: COLORS.butterYellow,
   },
   chipsWrap: {
     flexDirection: 'row',
@@ -1462,21 +900,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 8,
     borderRadius: 999,
-    backgroundColor: COLORS.cream,
+    backgroundColor: COLORS.babyPinkSoft,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.babyPinkBorder,
   },
-  selectChipCoralActive: {
+  selectChipActive: {
     backgroundColor: COLORS.butterYellow,
     borderColor: COLORS.butterYellowBorder,
   },
   selectChipText: {
     fontSize: 12.5,
     fontFamily: FONTS.bold,
-    color: COLORS.navy,
+    color: COLORS.maroon,
   },
   selectChipTextActive: {
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   customInputRow: {
     flexDirection: 'row',
@@ -1488,7 +926,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   addChipBtn: {
-    backgroundColor: COLORS.navy,
+    backgroundColor: COLORS.maroon,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 10,
@@ -1497,31 +935,6 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontFamily: FONTS.extraBold,
     color: COLORS.surface,
-  },
-  primaryNavyBtn: {
-    backgroundColor: COLORS.navy,
-    borderRadius: 12,
-    paddingVertical: 13,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  primaryCoralBtn: {
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  primarySageBtn: {
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    borderRadius: 12,
-    paddingVertical: 13,
-    alignItems: 'center',
-    marginTop: 4,
   },
   primaryButterBtn: {
     backgroundColor: COLORS.butterYellow,
@@ -1532,26 +945,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 4,
   },
-  finishBtn: {
-    marginTop: 4,
-  },
-  primaryBtnText: {
-    fontSize: 14,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.surface,
-  },
   primaryButterBtnText: {
     fontSize: 14,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   btnPressed: {
     opacity: 0.9,
     transform: [{ scale: 0.985 }],
-  },
-  errorText: {
-    fontSize: 12,
-    fontFamily: FONTS.bold,
-    color: COLORS.danger,
   },
 });

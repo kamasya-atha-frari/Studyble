@@ -176,15 +176,16 @@ const styles = StyleSheet.create({
   pointsPill: {
     fontSize: 12,
     fontFamily: FONTS.extraBold,
-    color: COLORS.cream,
-    backgroundColor: COLORS.navySoft,
+    color: COLORS.maroon,
+    backgroundColor: COLORS.babyPink,
     paddingHorizontal: 10,
     paddingVertical: 3,
     borderRadius: 999,
+    overflow: 'hidden',
   },
   progressTrack: {
     height: 7,
-    backgroundColor: COLORS.navySoft,
+    backgroundColor: COLORS.maroonSoft,
     borderRadius: 999,
     overflow: 'hidden',
   },
@@ -196,12 +197,12 @@ const styles = StyleSheet.create({
   progressMeta: {
     fontSize: 11.5,
     fontFamily: FONTS.semiBold,
-    color: '#CBD5E1',
+    color: COLORS.babyPink,
   },
   dailyCapPill: {
-    backgroundColor: COLORS.navySoft,
+    backgroundColor: COLORS.maroonSoft,
     borderWidth: 1,
-    borderColor: 'rgba(255, 253, 249, 0.2)',
+    borderColor: COLORS.babyPinkBorder,
     borderRadius: 9,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -209,7 +210,7 @@ const styles = StyleSheet.create({
   dailyCapText: {
     fontSize: 11.5,
     fontFamily: FONTS.bold,
-    color: COLORS.cream,
+    color: COLORS.babyPink,
   },
   faqCard: {
     gap: 6,

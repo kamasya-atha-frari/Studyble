@@ -1436,9 +1436,9 @@ const styles = StyleSheet.create({
     color: COLORS.butterYellow,
   },
   rankBadge: {
-    backgroundColor: COLORS.navySoft,
+    backgroundColor: COLORS.maroonSoft,
     borderWidth: 1,
-    borderColor: 'rgba(255, 253, 249, 0.18)',
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 8,
     paddingVertical: 5,
     borderRadius: 8,
@@ -1447,7 +1447,7 @@ const styles = StyleSheet.create({
   rankBadgeText: {
     fontSize: 10,
     fontFamily: FONTS.extraBold,
-    color: COLORS.cream,
+    color: COLORS.babyPink,
   },
   mainStage: {
     flex: 1,
@@ -1566,7 +1566,9 @@ const styles = StyleSheet.create({
     color: COLORS.navy,
   },
   liveAnswerSubmitBtn: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 10,
@@ -1574,7 +1576,7 @@ const styles = StyleSheet.create({
   liveAnswerSubmitText: {
     fontSize: 12,
     fontFamily: FONTS.extraBold,
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   liveAnswerEyebrow: {
     flex: 1,
@@ -1691,9 +1693,9 @@ const styles = StyleSheet.create({
     flexGrow: 0,
   },
   botBanner: {
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.babyPinkSoft,
     borderWidth: 1,
-    borderColor: COLORS.sage,
+    borderColor: COLORS.babyPinkBorder,
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -1702,7 +1704,7 @@ const styles = StyleSheet.create({
   botBannerTitle: {
     fontSize: 11,
     fontFamily: FONTS.bold,
-    color: COLORS.sage,
+    color: COLORS.maroon,
     textAlign: 'center',
   },
   gridPageContent: {
@@ -1765,7 +1767,9 @@ const styles = StyleSheet.create({
   },
   pageDotActive: {
     width: 18,
-    backgroundColor: COLORS.navy,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
   },
   chatHeaderRow: {
     flexDirection: 'row',
@@ -1791,10 +1795,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   segmentTabActive: {
-    backgroundColor: COLORS.navy,
+    backgroundColor: COLORS.butterYellow,
   },
   segmentTabArchiveActive: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
   },
   segmentTabText: {
     fontSize: 11,
@@ -1802,7 +1806,7 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   segmentTabTextActive: {
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   backToGridBtn: {
     backgroundColor: COLORS.surface,
@@ -1964,8 +1968,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   voteBtnActive: {
-    backgroundColor: COLORS.sage,
-    borderColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderColor: COLORS.butterYellowBorder,
   },
   voteBtnLocked: {
     backgroundColor: COLORS.surfaceSoft,
@@ -1977,7 +1981,7 @@ const styles = StyleSheet.create({
     color: COLORS.navy,
   },
   voteTextActive: {
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   voteTextLocked: {
     color: COLORS.textMuted,
@@ -2000,8 +2004,8 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   modeChipActive: {
-    backgroundColor: COLORS.navy,
-    borderColor: COLORS.navy,
+    backgroundColor: COLORS.butterYellow,
+    borderColor: COLORS.butterYellowBorder,
   },
   modeText: {
     fontSize: 12,
@@ -2009,7 +2013,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   modeTextActive: {
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   sendRow: {
     flexDirection: 'row',
@@ -2087,7 +2091,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
-    backgroundColor: '#0F172A',
+    backgroundColor: COLORS.maroon,
     borderWidth: 1,
     borderColor: COLORS.butterYellow,
     borderRadius: 10,
@@ -2099,7 +2103,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 11,
     fontFamily: FONTS.extraBold,
-    color: COLORS.cream,
+    color: COLORS.babyPink,
   },
   screenShareStopBtn: {
     backgroundColor: COLORS.butterYellow,
@@ -2110,11 +2114,11 @@ const styles = StyleSheet.create({
   screenShareStopBtnText: {
     fontSize: 10.5,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   screenShareStoppedNotice: {
     alignSelf: 'center',
-    backgroundColor: COLORS.navy,
+    backgroundColor: COLORS.maroon,
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -2123,7 +2127,7 @@ const styles = StyleSheet.create({
   screenShareStoppedText: {
     fontSize: 11,
     fontFamily: FONTS.bold,
-    color: COLORS.cream,
+    color: COLORS.babyPink,
   },
   dockIcon: {
     fontSize: 13.5,
@@ -2132,10 +2136,10 @@ const styles = StyleSheet.create({
   dockLabel: {
     fontSize: 8.5,
     fontFamily: FONTS.bold,
-    color: '#CBD5E1',
+    color: COLORS.babyPink,
   },
   dockLabelActive: {
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   modalBackdrop: {
     flex: 1,
