@@ -366,21 +366,21 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   statPillWarning: {
-    backgroundColor: COLORS.coralSoft,
-    borderColor: COLORS.coral,
+    backgroundColor: COLORS.babyPink,
+    borderColor: COLORS.babyPinkBorder,
   },
   statText: {
     fontSize: 12,
     fontFamily: FONTS.bold,
-    color: COLORS.navy,
+    color: COLORS.maroon,
   },
   statTextWarning: {
-    color: COLORS.coral,
+    color: COLORS.maroon,
   },
   shuffleBanner: {
-    backgroundColor: COLORS.coralSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.coral,
+    borderColor: COLORS.babyPinkBorder,
     borderRadius: 12,
     paddingHorizontal: 11,
     paddingVertical: 8,
@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
   shuffleBannerText: {
     fontSize: 12,
     fontFamily: FONTS.bold,
-    color: COLORS.coral,
+    color: COLORS.maroon,
   },
   winBanner: {
     backgroundColor: COLORS.sageSoft,
@@ -427,7 +427,8 @@ const styles = StyleSheet.create({
   },
   tileRevealed: {
     backgroundColor: COLORS.surface,
-    borderColor: COLORS.coral,
+    borderColor: COLORS.butterYellow,
+    borderWidth: 2,
   },
   tileMatched: {
     backgroundColor: COLORS.sageSoft,
@@ -436,7 +437,7 @@ const styles = StyleSheet.create({
   tileBackMark: {
     fontSize: 20,
     fontFamily: FONTS.regular,
-    color: COLORS.cream,
+    color: COLORS.butterYellow,
   },
   tileEmoji: {
     fontSize: 24,

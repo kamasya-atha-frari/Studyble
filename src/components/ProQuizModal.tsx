@@ -453,8 +453,8 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   optionItemSelected: {
-    backgroundColor: COLORS.butterYellowSoft,
-    borderColor: COLORS.butterYellowBorder,
+    backgroundColor: COLORS.babyPink,
+    borderColor: COLORS.maroon,
   },
   optionText: {
     fontSize: 13,
@@ -462,7 +462,7 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
   },
   optionTextSelected: {
-    color: COLORS.accentText,
+    color: COLORS.maroon,
     fontFamily: FONTS.bold,
   },
   quizFooter: {
@@ -546,14 +546,16 @@ const styles = StyleSheet.create({
     color: COLORS.navy,
   },
   doneBtn: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 20,
     paddingVertical: 9,
     borderRadius: 10,
   },
   doneBtnText: {
     fontSize: 13,
-    fontFamily: FONTS.bold,
-    color: COLORS.surface,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
 });

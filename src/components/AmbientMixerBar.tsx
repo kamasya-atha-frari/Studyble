@@ -361,9 +361,9 @@ const styles = StyleSheet.create({
   },
   muteChip: {
     marginLeft: 'auto',
-    backgroundColor: COLORS.butterYellowSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
   muteChipText: {
     fontSize: 11,
     fontFamily: FONTS.bold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   channelList: {
     gap: 8,

@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
   overlay: {
     zIndex: 9999,
     elevation: 9999,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
+    backgroundColor: 'rgba(90, 17, 32, 0.96)',
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 28,
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
   breakFinishedSub: {
     fontSize: 15,
     fontFamily: FONTS.semiBold,
-    color: '#CBD5E1',
+    color: COLORS.babyPink,
     textAlign: 'center',
     lineHeight: 22,
     maxWidth: 320,

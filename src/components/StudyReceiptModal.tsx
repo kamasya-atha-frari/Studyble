@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
   ScrollView,
@@ -8,6 +9,8 @@ import {
   Text,
   View,
 } from 'react-native';
+import * as Sharing from 'expo-sharing';
+import { captureRef } from 'react-native-view-shot';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
 import { getProgressionInfo } from '../utils/progression';
@@ -25,7 +28,10 @@ export function StudyReceiptModal({
   roomTitle,
   onClose,
 }: StudyReceiptModalProps) {
+  const receiptCardRef = useRef<React.ComponentRef<typeof View>>(null);
+  const [isSharing, setIsSharing] = useState<boolean>(false);
   const [shareFeedback, setShareFeedback] = useState<string>('');
+  const [shareError, setShareError] = useState<boolean>(false);
 
   const progression = useMemo(
     () => getProgressionInfo(profile.points),
@@ -67,23 +73,65 @@ export function StudyReceiptModal({
   };
 
   const handleShare = async () => {
+    if (isSharing) return;
+    setIsSharing(true);
+    setShareFeedback('');
+    setShareError(false);
+
     try {
-      const result = await Share.share({
-        title: 'Studyble Study Receipt',
-        message: buildShareText(),
-      });
-      if (result.action === Share.sharedAction) {
-        setShareFeedback('Study Receipt shared!');
-      } else {
-        setShareFeedback('Share sheet closed.');
+      const sharingAvailable = await Sharing.isAvailableAsync();
+      if (!sharingAvailable) {
+        const result = await Share.share({
+          title: 'Studyble Study Receipt',
+          message: buildShareText(),
+        });
+        setShareError(false);
+        if (result.action === Share.sharedAction) {
+          setShareFeedback('Image sharing unavailable on this device — shared as text.');
+        } else {
+          setShareFeedback('Share sheet closed.');
+        }
+        return;
       }
-    } catch {
-      setShareFeedback('Unable to open share sheet on this device.');
+
+      if (!receiptCardRef.current) {
+        setShareError(true);
+        setShareFeedback('Receipt card is not ready to capture yet. Please try again.');
+        return;
+      }
+
+      const uri = await captureRef(receiptCardRef, {
+        format: 'png',
+        quality: 1,
+        result: 'tmpfile',
+      });
+
+      await Sharing.shareAsync(uri, {
+        mimeType: 'image/png',
+        UTI: 'public.png',
+        dialogTitle: 'Share Study Receipt',
+      });
+
+      setShareError(false);
+      setShareFeedback('Study Receipt image ready to share!');
+    } catch (error) {
+      const detail =
+        error instanceof Error && error.message.trim()
+          ? ` (${error.message.trim()})`
+          : '';
+      setShareError(true);
+      setShareFeedback(
+        `Unable to capture or share the Study Receipt image${detail}. Please try again.`
+      );
+    } finally {
+      setIsSharing(false);
     }
   };
 
   const handleClose = () => {
+    if (isSharing) return;
     setShareFeedback('');
+    setShareError(false);
     onClose();
   };
 
@@ -97,7 +145,12 @@ export function StudyReceiptModal({
       <View style={styles.backdrop}>
         <View style={styles.shell}>
           <ScrollView showsVerticalScrollIndicator={false}>
-            <View style={styles.receiptPaper}>
+            <View
+              ref={receiptCardRef}
+              collapsable={false}
+              style={styles.captureFrame}
+            >
+              <View style={styles.receiptPaper}>
               <View style={styles.header}>
                 <Text style={styles.brandMark}>☕ STUDYBLE CO-WORKING</Text>
                 <Text style={styles.receiptTitle}>STUDY RECEIPT</Text>
@@ -176,21 +229,46 @@ export function StudyReceiptModal({
                 </View>
               </View>
 
-              <Text style={styles.footerQuote}>
-                “Small, steady study blocks build lasting mastery.”
-              </Text>
+                <Text style={styles.footerQuote}>
+                  “Small, steady study blocks build lasting mastery.”
+                </Text>
+              </View>
             </View>
           </ScrollView>
 
           {shareFeedback ? (
-            <Text style={styles.feedbackText}>{shareFeedback}</Text>
+            <Text
+              style={[
+                styles.feedbackText,
+                shareError && styles.feedbackTextError,
+              ]}
+            >
+              {shareFeedback}
+            </Text>
           ) : null}
 
           <View style={styles.actionsRow}>
-            <Pressable style={styles.shareBtn} onPress={handleShare}>
-              <Text style={styles.shareBtnText}>Share Receipt</Text>
+            <Pressable
+              style={[styles.shareBtn, isSharing && styles.shareBtnDisabled]}
+              onPress={handleShare}
+              disabled={isSharing}
+              accessibilityRole="button"
+              accessibilityLabel="Share Study Receipt image to Story or apps"
+            >
+              {isSharing ? (
+                <View style={styles.shareBtnRow}>
+                  <ActivityIndicator size="small" color={COLORS.maroon} />
+                  <Text style={styles.shareBtnText}>Preparing...</Text>
+                </View>
+              ) : (
+                <Text style={styles.shareBtnText}>Share to Story</Text>
+              )}
             </Pressable>
-            <Pressable style={styles.closeBtn} onPress={handleClose}>
+            <Pressable
+              style={styles.closeBtn}
+              onPress={handleClose}
+              disabled={isSharing}
+            >
               <Text style={styles.closeBtnText}>Close</Text>
             </Pressable>
           </View>
@@ -210,6 +288,11 @@ const styles = StyleSheet.create({
   shell: {
     maxHeight: '88%',
     gap: 10,
+  },
+  captureFrame: {
+    backgroundColor: COLORS.cream,
+    borderRadius: 20,
+    padding: 8,
   },
   receiptPaper: {
     backgroundColor: COLORS.surface,
@@ -292,9 +375,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   badgePill: {
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.sage,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 9,
     paddingVertical: 3,
     borderRadius: 999,
@@ -302,7 +385,7 @@ const styles = StyleSheet.create({
   badgePillText: {
     fontSize: 11,
     fontFamily: FONTS.bold,
-    color: COLORS.sage,
+    color: COLORS.maroon,
   },
   mutedValue: {
     fontSize: 12,
@@ -332,8 +415,8 @@ const styles = StyleSheet.create({
   },
   stampBox: {
     borderWidth: 2,
-    borderColor: COLORS.butterYellowBorder,
-    backgroundColor: COLORS.butterYellowSoft,
+    borderColor: COLORS.maroon,
+    backgroundColor: COLORS.babyPinkSoft,
     borderRadius: 8,
     paddingHorizontal: 14,
     paddingVertical: 4,
@@ -343,7 +426,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: FONTS.extraBold,
     letterSpacing: 1.4,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   footerQuote: {
     fontSize: 12,
@@ -358,6 +441,9 @@ const styles = StyleSheet.create({
     color: COLORS.cream,
     textAlign: 'center',
   },
+  feedbackTextError: {
+    color: COLORS.butterYellow,
+  },
   actionsRow: {
     flexDirection: 'row',
     gap: 10,
@@ -370,11 +456,21 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 12,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shareBtnDisabled: {
+    opacity: 0.72,
+  },
+  shareBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   shareBtnText: {
     fontSize: 14,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   closeBtn: {
     backgroundColor: COLORS.surface,

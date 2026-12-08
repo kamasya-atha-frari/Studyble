@@ -453,7 +453,7 @@ const styles = StyleSheet.create({
     color: COLORS.textMuted,
   },
   bubbleSenderSelf: {
-    color: '#CBD5E1',
+    color: COLORS.babyPink,
   },
   askTag: {
     fontSize: 9,
@@ -500,7 +500,9 @@ const styles = StyleSheet.create({
     color: COLORS.sage,
   },
   completeBtn: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderRadius: 10,
@@ -508,11 +510,12 @@ const styles = StyleSheet.create({
   },
   completeBtnDisabled: {
     backgroundColor: COLORS.border,
+    borderColor: COLORS.border,
   },
   completeBtnText: {
     fontSize: 13,
     fontFamily: FONTS.extraBold,
-    color: COLORS.surface,
+    color: COLORS.accentText,
   },
   feedbackText: {
     fontSize: 12,

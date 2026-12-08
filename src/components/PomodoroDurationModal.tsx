@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
   minutesSubText: {
     fontSize: 12,
     fontFamily: FONTS.bold,
-    color: '#CBD5E1',
+    color: COLORS.babyPink,
   },
   controlsRow: {
     flexDirection: 'row',
@@ -296,7 +296,9 @@ const styles = StyleSheet.create({
     color: COLORS.cream,
   },
   doneBtn: {
-    backgroundColor: COLORS.sage,
+    backgroundColor: COLORS.navySoft,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 253, 249, 0.22)',
     borderRadius: 12,
     paddingVertical: 10,
     alignItems: 'center',
@@ -304,6 +306,6 @@ const styles = StyleSheet.create({
   doneBtnText: {
     fontSize: 13,
     fontFamily: FONTS.extraBold,
-    color: COLORS.surface,
+    color: COLORS.cream,
   },
 });

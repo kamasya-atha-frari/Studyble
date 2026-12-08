@@ -25,30 +25,30 @@ const STUDY_MODE_META: Record<
   avatar: {
     label: 'Avatar',
     icon: '🎨',
-    stageBg: '#F4EFE4',
+    stageBg: COLORS.babyPinkSoft,
     pillBg: COLORS.surface,
-    pillText: COLORS.navy,
+    pillText: COLORS.maroon,
   },
   face: {
     label: 'Face',
     icon: '📷',
-    stageBg: '#E6F0EE',
-    pillBg: COLORS.sage,
-    pillText: COLORS.surface,
+    stageBg: '#F6E8EC',
+    pillBg: COLORS.babyPink,
+    pillText: COLORS.maroon,
   },
   desk: {
     label: 'Desk',
     icon: '💡',
-    stageBg: '#EAE4D6',
-    pillBg: COLORS.navy,
-    pillText: COLORS.cream,
+    stageBg: '#F5ECE2',
+    pillBg: COLORS.maroon,
+    pillText: COLORS.babyPink,
   },
   screen: {
     label: 'Screen',
     icon: '🖥️',
-    stageBg: '#1E293B',
+    stageBg: COLORS.maroon,
     pillBg: COLORS.butterYellow,
-    pillText: COLORS.accentText,
+    pillText: COLORS.maroon,
   },
 };
 
@@ -526,16 +526,16 @@ const styles = StyleSheet.create({
     borderRadius: 12,
   },
   currentUserCard: {
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.maroon,
     borderWidth: 2,
   },
   topContributorCard: {
-    borderColor: COLORS.sage,
+    borderColor: COLORS.babyPinkBorder,
     borderWidth: 1.5,
   },
   botCard: {
     borderStyle: 'dashed',
-    borderColor: COLORS.sage,
+    borderColor: COLORS.babyPinkBorder,
   },
   visualStage: {
     flex: 1,
@@ -554,7 +554,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingTop: 18,
     paddingBottom: 28,
-    backgroundColor: '#1E293B',
+    backgroundColor: COLORS.maroon,
   },
   screenShareStageCompact: {
     paddingHorizontal: 5,
@@ -566,7 +566,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     paddingHorizontal: 8,
     borderRadius: 10,
-    backgroundColor: '#0F172A',
+    backgroundColor: COLORS.maroonSoft,
     borderWidth: 1.5,
     borderColor: COLORS.butterYellow,
     alignItems: 'center',
@@ -697,9 +697,9 @@ const styles = StyleSheet.create({
     fontSize: 9,
   },
   topWeeklyPill: {
-    backgroundColor: COLORS.butterYellowSoft,
+    backgroundColor: COLORS.babyPink,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    borderColor: COLORS.babyPinkBorder,
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 999,
@@ -711,7 +711,7 @@ const styles = StyleSheet.create({
   topWeeklyText: {
     fontSize: 9,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
   topWeeklyTextCompact: {
     fontSize: 8.5,

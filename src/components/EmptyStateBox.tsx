@@ -54,16 +54,16 @@ const styles = StyleSheet.create({
   },
   actionBtn: {
     marginTop: 6,
-    backgroundColor: COLORS.sageSoft,
+    backgroundColor: COLORS.butterYellow,
     borderWidth: 1,
-    borderColor: COLORS.sage,
+    borderColor: COLORS.butterYellowBorder,
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 10,
   },
   actionBtnText: {
     fontSize: 12,
-    fontFamily: FONTS.bold,
-    color: COLORS.sage,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.accentText,
   },
 });
