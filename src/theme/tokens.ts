@@ -1,27 +1,37 @@
 export const COLORS = {
-  // Primary Butter Yellow Accent Palette
+  // 3-Color Signature Palette: Maroon, Baby Pink, Butter Yellow
+  maroon: '#5A1120',
+  maroonSoft: '#751C2E',
+  babyPink: '#F6C9D3',
+  babyPinkSoft: '#FDECF0',
+  babyPinkBorder: '#E5A6B5',
   butterYellow: '#F5DF7A',
   butterYellowSoft: '#FDF7D6',
-  butterYellowBorder: '#E5CC55',
+  butterYellowBorder: '#E2C850',
+
+  // Semantic Primary & Secondary Accent Roles
   accent: '#F5DF7A',
   accentSoft: '#FDF7D6',
-  accentText: '#14213D',
+  accentText: '#5A1120',
   primary: '#F5DF7A',
-  primaryText: '#14213D',
+  primaryText: '#5A1120',
+  secondary: '#F6C9D3',
+  secondarySoft: '#FDECF0',
+  secondaryText: '#5A1120',
 
-  // Clean Surfaces & Neutrals
-  cream: '#F4EDE0',
+  // Clean Surfaces, Structural Accents & Neutrals
+  cream: '#FAF4F0',
   surface: '#FFFFFF',
-  surfaceSoft: '#FAF8F2',
-  navy: '#14213D',
-  navySoft: '#223354',
-  sage: '#2A6F68',
-  sageSoft: '#E6F2F0',
-  coral: '#D97706',
-  coralSoft: '#FDF7D6',
-  border: '#E6DFCE',
-  textPrimary: '#1E2430',
-  textMuted: '#64748B',
+  surfaceSoft: '#FDF9F7',
+  navy: '#5A1120',
+  navySoft: '#751C2E',
+  sage: '#7A2034',
+  sageSoft: '#FDECF0',
+  coral: '#9E2A42',
+  coralSoft: '#F6C9D3',
+  border: '#EAD6DC',
+  textPrimary: '#241418',
+  textMuted: '#6D545B',
   success: '#2A6F68',
   danger: '#C94A38',
 } as const;
