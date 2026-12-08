@@ -16,7 +16,14 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+      ],
+      "package": "com.studyble.app"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -24,7 +31,13 @@
     "plugins": [
       "expo-audio",
       "expo-font",
-      "expo-splash-screen"
-    ]
+      "expo-splash-screen",
+      "expo-sharing"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "0632a5d2-57d5-409f-b667-6d9a248467eb"
+      }
+    }
   }
 }
