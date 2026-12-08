@@ -24,9 +24,16 @@ const KEYS = {
   ROOMS: '@studyble_rooms_v5',
   QUESTIONS: '@studyble_questions_v5',
   PROFILE: '@studyble_profile_v5',
+  USERNAME_PROFILES: '@studyble_username_profiles_v1',
   SAVED_ACCOUNTS: '@studyble_saved_accounts_v1',
   BREAK_END_AT: '@studyble_break_end_at_ms_v1',
 } as const;
+
+export type RegisteredUserProfiles = Record<string, StudyProfileState>;
+
+export function normalizeUsernameKey(username: string): string {
+  return username.trim().toLowerCase();
+}
 
 const VALID_CATEGORIES: ReadonlyArray<RoomCategory> = [
   'General',
@@ -451,6 +458,159 @@ export const INITIAL_ROOMS: StudyRoom[] = [
     ],
   },
   {
+    id: 'room-major-mathematics',
+    title: 'Mathematics',
+    category: 'Major',
+    coverImageUrl:
+      'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
+    activeStudents: 7,
+    focusMinutes: 25,
+    isJoined: false,
+    participants: [
+      {
+        id: 'peer-math-1',
+        name: 'Salsa Azzahra',
+        studyMode: 'desk',
+        level: 7,
+        points: 75,
+        weeklyHelpfulCount: 10,
+        specialistBadge: 'Pro at Math',
+        currentGoal: 'Linear Algebra eigenvalues & vector space proofs',
+        privateChatEnabled: true,
+        privateChatMotif: 'Happy to review Calculus & Linear Algebra proofs',
+        avatarEmoji: '🐣',
+      },
+      {
+        id: 'peer-math-2',
+        name: 'Alya Kirana',
+        studyMode: 'avatar',
+        level: 5,
+        points: 54,
+        weeklyHelpfulCount: 7,
+        specialistBadge: 'Pro at Math',
+        currentGoal: 'Discrete Mathematics graph theory exercises',
+        privateChatEnabled: true,
+        privateChatMotif: 'Open for Discrete Math & logic drills',
+        avatarEmoji: '🦢',
+      },
+    ],
+    messages: [],
+  },
+  {
+    id: 'room-major-statistics',
+    title: 'Statistics',
+    category: 'Major',
+    coverImageUrl:
+      'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
+    activeStudents: 8,
+    focusMinutes: 25,
+    isJoined: false,
+    participants: [
+      {
+        id: 'peer-stats-1',
+        name: 'Tari Wulandari',
+        studyMode: 'desk',
+        level: 12,
+        points: 124,
+        weeklyHelpfulCount: 14,
+        specialistBadge: 'Pro at Statistics',
+        currentGoal: 'Regression Analysis residual diagnostics & ANOVA',
+        privateChatEnabled: true,
+        privateChatMotif: 'Ready to help with Probability Theory & Regression',
+        avatarEmoji: '🐱',
+      },
+      {
+        id: 'peer-stats-2',
+        name: 'Nadia Putri',
+        studyMode: 'avatar',
+        level: 8,
+        points: 84,
+        weeklyHelpfulCount: 11,
+        specialistBadge: 'Pro at Statistics',
+        currentGoal: 'Applied Statistics confidence interval practice set',
+        privateChatEnabled: true,
+        privateChatMotif: 'Happy to discuss distributions & hypothesis tests',
+        avatarEmoji: '🦊',
+      },
+    ],
+    messages: [],
+  },
+  {
+    id: 'room-major-economics',
+    title: 'Economics',
+    category: 'Major',
+    coverImageUrl:
+      'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
+    activeStudents: 7,
+    focusMinutes: 25,
+    isJoined: false,
+    participants: [
+      {
+        id: 'peer-econ-1',
+        name: 'Kevin Santoso',
+        studyMode: 'desk',
+        level: 5,
+        points: 52,
+        weeklyHelpfulCount: 8,
+        currentGoal: 'Microeconomics elasticity & market equilibrium notes',
+        privateChatEnabled: true,
+        privateChatMotif: 'Happy to review Microeconomics & Macroeconomics',
+        avatarEmoji: '🦁',
+      },
+      {
+        id: 'peer-econ-2',
+        name: 'Dina Kartika',
+        studyMode: 'avatar',
+        level: 6,
+        points: 64,
+        weeklyHelpfulCount: 9,
+        specialistBadge: 'Pro at Statistics',
+        currentGoal: 'Econometrics OLS regression assumptions & lab sheet',
+        privateChatEnabled: true,
+        privateChatMotif: 'Open for Econometrics & regression questions',
+        avatarEmoji: '🦋',
+      },
+    ],
+    messages: [],
+  },
+  {
+    id: 'room-major-business',
+    title: 'Business',
+    category: 'Major',
+    coverImageUrl:
+      'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=700&q=80',
+    activeStudents: 8,
+    focusMinutes: 25,
+    isJoined: false,
+    participants: [
+      {
+        id: 'peer-biz-1',
+        name: 'Fajar Nugroho',
+        studyMode: 'desk',
+        level: 6,
+        points: 61,
+        weeklyHelpfulCount: 9,
+        currentGoal: 'Marketing strategy case study & positioning canvas',
+        privateChatEnabled: true,
+        privateChatMotif: 'Ready to discuss Management & Marketing frameworks',
+        avatarEmoji: '🐨',
+      },
+      {
+        id: 'peer-biz-2',
+        name: 'Hana Salma',
+        studyMode: 'avatar',
+        level: 4,
+        points: 44,
+        weeklyHelpfulCount: 6,
+        currentGoal: 'Entrepreneurship pitch deck & financial projections',
+        privateChatEnabled: true,
+        privateChatMotif: 'Happy to brainstorm Entrepreneurship & business plans',
+        avatarEmoji: '🐻',
+      },
+    ],
+    messages: [],
+  },
+  {
     id: 'room-interest-art',
     title: 'Art',
     category: 'Interest',
@@ -626,17 +786,34 @@ export const INITIAL_PROFILE: StudyProfileState = {
   ambientMixer: INITIAL_AMBIENT_MIXER,
 };
 
+export const ACADEMIC_MAJOR_OPTIONS: ReadonlyArray<string> = [
+  'Information Systems Management',
+  'Computer Science',
+  'Economics',
+  'Business',
+  'Psychology',
+  'Mathematics',
+  'Statistics',
+  'Visual Communication Design',
+];
+
 const LEGACY_ACADEMIC_TO_ENGLISH: Record<string, string> = {
   'manajemen sistem informasi': 'Information Systems Management',
   'teknik informatika': 'Computer Science',
-  'ekonomi & bisnis': 'Economics & Business',
+  'ekonomi & bisnis': 'Economics',
+  'economics & business': 'Economics',
+  'economic & business': 'Economics',
+  bisnis: 'Business',
   psikologi: 'Psychology',
-  'matematika & statistika': 'Mathematics & Statistics',
+  'matematika & statistika': 'Mathematics',
+  'mathematics & statistics': 'Mathematics',
+  'mathematic & statistics': 'Mathematics',
   'desain komunikasi visual': 'Visual Communication Design',
   ekonomi: 'Economics',
   manajemen: 'Management',
   matematika: 'Mathematics',
   statistik: 'Statistics',
+  statistika: 'Statistics',
   'basis data': 'Database Systems',
   'sistem basis data': 'Database Systems',
   pemrograman: 'Programming',
@@ -930,16 +1107,29 @@ function normalizeRooms(raw: unknown): StudyRoom[] {
 
   if (parsed.length === 0) return INITIAL_ROOMS;
 
-  // Ensure existing cached storage receives the seed Interest rooms if none exist yet
-  const hasInterestRoom = parsed.some((room) => room.category === 'Interest');
-  if (!hasInterestRoom) {
-    const seedInterests = INITIAL_ROOMS.filter(
-      (room) => room.category === 'Interest'
+  let merged = [...parsed];
+
+  // Ensure standalone Major rooms are available on existing installs
+  const standaloneMajorSeedIds = [
+    'room-major-mathematics',
+    'room-major-statistics',
+    'room-major-economics',
+    'room-major-business',
+  ];
+  for (const seedId of standaloneMajorSeedIds) {
+    const seedRoom = INITIAL_ROOMS.find((room) => room.id === seedId);
+    if (!seedRoom) continue;
+    const alreadyExists = merged.some(
+      (room) =>
+        room.category === 'Major' &&
+        room.title.trim().toLowerCase() === seedRoom.title.toLowerCase()
     );
-    return [...parsed, ...seedInterests];
+    if (!alreadyExists) {
+      merged.push(seedRoom);
+    }
   }
 
-  return parsed;
+  return merged;
 }
 
 function normalizeCooldowns(raw: unknown): Record<string, number> {
@@ -1108,29 +1298,80 @@ function normalizeQuestions(raw: unknown): QuestionItem[] {
   );
 }
 
+function normalizeRegisteredUserProfiles(raw: unknown): RegisteredUserProfiles {
+  if (!isRecord(raw)) return {};
+  const result: RegisteredUserProfiles = {};
+  for (const [rawKey, rawValue] of Object.entries(raw)) {
+    if (!isRecord(rawValue)) continue;
+    const normalized = normalizeProfile(rawValue);
+    const key = normalizeUsernameKey(normalized.studentName || rawKey);
+    if (!key) continue;
+    result[key] = {
+      ...normalized,
+      onboardingCompleted: true,
+      studyMode: 'avatar',
+    };
+  }
+  return result;
+}
+
 export async function loadStudybleData(): Promise<{
   rooms: StudyRoom[];
   questions: QuestionItem[];
   profile: StudyProfileState;
+  registeredProfiles: RegisteredUserProfiles;
 }> {
   try {
-    const [rawRooms, rawQuestions, rawProfile] = await Promise.all([
+    const [rawRooms, rawQuestions, rawProfile, rawRegistry] = await Promise.all([
       AsyncStorage.getItem(KEYS.ROOMS),
       AsyncStorage.getItem(KEYS.QUESTIONS),
       AsyncStorage.getItem(KEYS.PROFILE),
+      AsyncStorage.getItem(KEYS.USERNAME_PROFILES),
     ]);
+
+    const profile = rawProfile
+      ? normalizeProfile(JSON.parse(rawProfile))
+      : INITIAL_PROFILE;
+    const registeredProfiles = rawRegistry
+      ? normalizeRegisteredUserProfiles(JSON.parse(rawRegistry))
+      : {};
+
+    // Backwards-compatible migration: register an already-completed profile if missing from registry
+    if (profile.onboardingCompleted) {
+      const profileKey = normalizeUsernameKey(profile.studentName);
+      if (profileKey && !registeredProfiles[profileKey]) {
+        registeredProfiles[profileKey] = {
+          ...profile,
+          studyMode: 'avatar',
+        };
+      }
+    }
 
     return {
       rooms: rawRooms ? normalizeRooms(JSON.parse(rawRooms)) : INITIAL_ROOMS,
-      questions: rawQuestions ? normalizeQuestions(JSON.parse(rawQuestions)) : INITIAL_QUESTIONS,
-      profile: rawProfile ? normalizeProfile(JSON.parse(rawProfile)) : INITIAL_PROFILE,
+      questions: rawQuestions
+        ? normalizeQuestions(JSON.parse(rawQuestions))
+        : INITIAL_QUESTIONS,
+      profile,
+      registeredProfiles,
     };
   } catch {
     return {
       rooms: INITIAL_ROOMS,
       questions: INITIAL_QUESTIONS,
       profile: INITIAL_PROFILE,
+      registeredProfiles: {},
     };
+  }
+}
+
+export async function saveRegisteredUserProfiles(
+  registry: RegisteredUserProfiles
+): Promise<void> {
+  try {
+    await AsyncStorage.setItem(KEYS.USERNAME_PROFILES, JSON.stringify(registry));
+  } catch {
+    // Keep UI responsive if device storage write fails
   }
 }
 
@@ -1338,6 +1579,89 @@ function buildStarterPeersForRoom(
   ];
 }
 
+function dedupeCleanLabels(values: ReadonlyArray<string>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of values) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+  }
+  return result;
+}
+
+function createOrReuseRoomForSelection(
+  title: string,
+  category: RoomCategory,
+  existingPool: StudyRoom[],
+  usedIds: Set<string>,
+  indexSeed: number
+): StudyRoom {
+  const normalizedTitle = title.trim().toLowerCase();
+
+  // 1. Preserve existing room (messages, votes, archive, participants, cover, joined state)
+  const existingMatch = existingPool.find(
+    (room) =>
+      room.category === category &&
+      room.title.trim().toLowerCase() === normalizedTitle
+  );
+  if (existingMatch) {
+    usedIds.add(existingMatch.id);
+    if (existingMatch.isJoined) {
+      return { ...existingMatch };
+    }
+    return {
+      ...existingMatch,
+      isJoined: true,
+      activeStudents: existingMatch.activeStudents + 1,
+    };
+  }
+
+  // 2. Reuse matching curated seed room from INITIAL_ROOMS if available
+  const seedMatch = INITIAL_ROOMS.find(
+    (room) =>
+      room.category === category &&
+      room.title.trim().toLowerCase() === normalizedTitle
+  );
+  if (seedMatch && !usedIds.has(seedMatch.id)) {
+    usedIds.add(seedMatch.id);
+    return {
+      ...seedMatch,
+      isJoined: true,
+      activeStudents: seedMatch.isJoined
+        ? seedMatch.activeStudents
+        : seedMatch.activeStudents + 1,
+    };
+  }
+
+  // 3. Provision a fresh room for this course / interest / major
+  const slug = slugifyRoomKey(title) || `custom-${indexSeed + 1}`;
+  const candidateId = `room-${category.toLowerCase()}-${slug}`;
+  const uniqueId = usedIds.has(candidateId)
+    ? `${candidateId}-${Date.now()}-${indexSeed}`
+    : candidateId;
+  usedIds.add(uniqueId);
+
+  const covers = GENERATED_COVER_BY_CATEGORY[category];
+  const coverImageUrl = covers[hashTitleIndex(title, covers.length)];
+  const starterPeers = buildStarterPeersForRoom(title, category);
+
+  return {
+    id: uniqueId,
+    title: title.trim(),
+    category,
+    coverImageUrl,
+    activeStudents: starterPeers.length + 1,
+    focusMinutes: 25,
+    isJoined: true,
+    participants: starterPeers,
+    messages: [],
+  };
+}
+
 export function ensureRoomsForAcademicProfile(
   existingRooms: StudyRoom[],
   selections: {
@@ -1346,86 +1670,77 @@ export function ensureRoomsForAcademicProfile(
     interests: string[];
   }
 ): StudyRoom[] {
-  const targets: Array<{ title: string; category: RoomCategory }> = [];
+  const cleanMajor = selections.jurusan.trim();
+  const cleanCourses = dedupeCleanLabels(selections.courses);
+  const cleanInterests = dedupeCleanLabels(selections.interests);
 
-  const pushTarget = (rawTitle: string, category: RoomCategory) => {
-    const clean = rawTitle.trim();
-    if (!clean) return;
-    const duplicate = targets.some(
-      (t) =>
-        t.category === category &&
-        t.title.toLowerCase() === clean.toLowerCase()
-    );
-    if (!duplicate) {
-      targets.push({ title: clean, category });
-    }
-  };
+  const usedIds = new Set<string>();
 
-  pushTarget(selections.jurusan, 'Major');
-  for (const course of selections.courses) {
-    pushTarget(course, 'Course');
-  }
-  for (const interest of selections.interests) {
-    pushTarget(interest, 'Interest');
-  }
-
-  const nextRooms: StudyRoom[] = existingRooms.map((room) => ({ ...room }));
-  const newlyCreated: StudyRoom[] = [];
-
-  for (const target of targets) {
-    const existingIndex = nextRooms.findIndex(
-      (room) =>
-        room.category === target.category &&
-        room.title.trim().toLowerCase() === target.title.toLowerCase()
-    );
-
-    if (existingIndex >= 0) {
-      const current = nextRooms[existingIndex];
-      if (!current.isJoined) {
-        nextRooms[existingIndex] = {
-          ...current,
-          isJoined: true,
-          activeStudents: current.activeStudents + 1,
-        };
-      }
-      continue;
-    }
-
-    const slug = slugifyRoomKey(target.title) || `custom-${newlyCreated.length + 1}`;
-    const candidateId = `room-${target.category.toLowerCase()}-${slug}`;
-    const idExists =
-      nextRooms.some((r) => r.id === candidateId) ||
-      newlyCreated.some((r) => r.id === candidateId);
-    const uniqueId = idExists
-      ? `${candidateId}-${Date.now()}-${newlyCreated.length}`
-      : candidateId;
-
-    const covers = GENERATED_COVER_BY_CATEGORY[target.category];
-    const coverImageUrl = covers[hashTitleIndex(target.title, covers.length)];
-    const starterPeers = buildStarterPeersForRoom(target.title, target.category);
-
-    newlyCreated.push({
-      id: uniqueId,
-      title: target.title,
-      category: target.category,
-      coverImageUrl,
-      activeStudents: starterPeers.length + 1,
-      focusMinutes: 25,
-      isJoined: true,
-      participants: starterPeers,
-      messages: [],
+  // Keep all General rooms intact
+  const generalRooms = existingRooms
+    .filter((room) => room.category === 'General')
+    .map((room) => {
+      usedIds.add(room.id);
+      return { ...room };
     });
+
+  // Keep existing Major rooms and ensure the selected Major room exists and is joined
+  const existingMajors = existingRooms.filter(
+    (room) => room.category === 'Major'
+  );
+  const syncedMajors: StudyRoom[] = [];
+  if (cleanMajor) {
+    const selectedMajorRoom = createOrReuseRoomForSelection(
+      cleanMajor,
+      'Major',
+      existingMajors,
+      usedIds,
+      0
+    );
+    syncedMajors.push(selectedMajorRoom);
+  }
+  for (const room of existingMajors) {
+    if (usedIds.has(room.id)) continue;
+    usedIds.add(room.id);
+    syncedMajors.push({ ...room });
   }
 
-  return [...newlyCreated, ...nextRooms];
+  // Strictly align Course rooms with profile.courses while preserving existing room data
+  const syncedCourses = cleanCourses.map((course, idx) =>
+    createOrReuseRoomForSelection(course, 'Course', existingRooms, usedIds, idx)
+  );
+
+  // Strictly align Interest rooms with profile.interests while preserving existing room data
+  const syncedInterests = cleanInterests.map((interest, idx) =>
+    createOrReuseRoomForSelection(
+      interest,
+      'Interest',
+      existingRooms,
+      usedIds,
+      idx
+    )
+  );
+
+  return [
+    ...generalRooms,
+    ...syncedMajors,
+    ...syncedCourses,
+    ...syncedInterests,
+  ];
 }
 
 export async function resetStudybleData(): Promise<void> {
+  const initialSyncedRooms = ensureRoomsForAcademicProfile(INITIAL_ROOMS, {
+    jurusan: INITIAL_PROFILE.jurusan,
+    courses: INITIAL_PROFILE.courses,
+    interests: INITIAL_PROFILE.interests,
+  });
   try {
     await Promise.all([
-      AsyncStorage.setItem(KEYS.ROOMS, JSON.stringify(INITIAL_ROOMS)),
+      AsyncStorage.setItem(KEYS.ROOMS, JSON.stringify(initialSyncedRooms)),
       AsyncStorage.setItem(KEYS.QUESTIONS, JSON.stringify(INITIAL_QUESTIONS)),
       AsyncStorage.setItem(KEYS.PROFILE, JSON.stringify(INITIAL_PROFILE)),
+      AsyncStorage.setItem(KEYS.USERNAME_PROFILES, JSON.stringify({})),
       AsyncStorage.setItem(KEYS.SAVED_ACCOUNTS, JSON.stringify([])),
       AsyncStorage.removeItem(KEYS.BREAK_END_AT),
     ]);
