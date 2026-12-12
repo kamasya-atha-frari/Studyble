@@ -1,8 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
+import type { LiveKitVideoTrackRef } from '../services/liveKitVideo';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyMode, StudyParticipant } from '../types/studyble';
+import { LiveKitVideoTile } from './LiveKitVideoTile';
 
 const MAX_GOAL_LENGTH = 20;
 
@@ -14,6 +16,10 @@ interface StudyParticipantCardProps {
   isOnCooldown?: boolean;
   compact?: boolean;
   isCameraConfirmed?: boolean;
+  useLiveKitVideo?: boolean;
+  videoTrackRef?: LiveKitVideoTrackRef;
+  deskFacing?: CameraType;
+  onFlipDeskCamera?: () => void;
   onAskPrivateChat?: (participant: StudyParticipant) => void;
   onUpdateGoal?: (nextGoal: string) => void;
 }
@@ -60,6 +66,10 @@ export function StudyParticipantCard({
   isOnCooldown = false,
   compact = false,
   isCameraConfirmed = false,
+  useLiveKitVideo = false,
+  videoTrackRef,
+  deskFacing: controlledDeskFacing,
+  onFlipDeskCamera,
   onAskPrivateChat,
   onUpdateGoal,
 }: StudyParticipantCardProps) {
@@ -67,7 +77,8 @@ export function StudyParticipantCard({
   const [permission, requestPermission] = useCameraPermissions();
   const hasAutoRequestedRef = useRef<boolean>(false);
 
-  const [deskFacing, setDeskFacing] = useState<CameraType>('back');
+  const [internalDeskFacing, setInternalDeskFacing] = useState<CameraType>('back');
+  const deskFacing = controlledDeskFacing ?? internalDeskFacing;
   const [isEditingGoal, setIsEditingGoal] = useState<boolean>(false);
   const [goalDraft, setGoalDraft] = useState<string>(
     participant.currentGoal.slice(0, MAX_GOAL_LENGTH)
@@ -79,19 +90,44 @@ export function StudyParticipantCard({
     }
   }, [participant.currentGoal, isEditingGoal]);
 
-  const isFaceActive = participant.studyMode === 'face' && isCameraConfirmed;
-  const isDeskActive = participant.studyMode === 'desk' && isCameraConfirmed;
-  const isCameraOn = isFaceActive || isDeskActive;
+  const isLocalFaceActive =
+    Boolean(participant.isCurrentUser) &&
+    participant.studyMode === 'face' &&
+    isCameraConfirmed;
+  const isLocalDeskActive =
+    Boolean(participant.isCurrentUser) &&
+    participant.studyMode === 'desk' &&
+    isCameraConfirmed;
+  const isLocalCameraOn = isLocalFaceActive || isLocalDeskActive;
+
+  // Render remote WebRTC video immediately whenever a remote camera track is active
+  const isRemoteCameraOn = Boolean(
+    !participant.isCurrentUser && !participant.isBot && videoTrackRef
+  );
+  const isRemoteVideoPending = Boolean(
+    !participant.isCurrentUser &&
+      !participant.isBot &&
+      !videoTrackRef &&
+      participant.isCameraOn === true
+  );
+  const isFaceActive = participant.isCurrentUser
+    ? isLocalFaceActive
+    : isRemoteCameraOn &&
+      (participant.cameraMode === 'front' || participant.studyMode === 'face');
+  const isDeskActive = participant.isCurrentUser
+    ? isLocalDeskActive
+    : isRemoteCameraOn &&
+      (participant.cameraMode === 'desk' || participant.studyMode === 'desk');
   const isScreenSharing =
     participant.studyMode === 'screen' &&
     (!participant.isCurrentUser || isScreenFocused);
 
-  // Reset desk lens default to rear camera whenever entering Desk mode
+  // Reset internal desk lens default to rear camera whenever entering Desk mode
   useEffect(() => {
-    if (participant.studyMode === 'desk') {
-      setDeskFacing('back');
+    if (participant.studyMode === 'desk' && !controlledDeskFacing) {
+      setInternalDeskFacing('back');
     }
-  }, [participant.studyMode]);
+  }, [participant.studyMode, controlledDeskFacing]);
 
   useEffect(() => {
     if (!isScreenFocused) {
@@ -100,9 +136,22 @@ export function StudyParticipantCard({
   }, [isScreenFocused]);
 
   const wantsLiveCamera = Boolean(
-    participant.isCurrentUser && isCameraOn && isScreenFocused
+    participant.isCurrentUser && isLocalCameraOn && isScreenFocused
   );
-  const canRenderLiveCamera = Boolean(wantsLiveCamera && permission?.granted);
+  const canRenderLocalWebRTCVideo = Boolean(wantsLiveCamera && videoTrackRef);
+  const isLocalVideoStarting = Boolean(
+    wantsLiveCamera && useLiveKitVideo && !videoTrackRef
+  );
+  // Only fall back to expo-camera local preview when LiveKit WebRTC is NOT active
+  // (e.g. Expo Go or unconfigured LiveKit), preventing hardware camera lock conflicts.
+  const canRenderLocalCameraPreview = Boolean(
+    wantsLiveCamera &&
+      !useLiveKitVideo &&
+      !canRenderLocalWebRTCVideo &&
+      permission?.granted
+  );
+  const hasLiveVideoFeed =
+    isRemoteCameraOn || canRenderLocalWebRTCVideo || canRenderLocalCameraPreview;
 
   // Request camera permission only after the user confirms turning the camera ON
   useEffect(() => {
@@ -122,7 +171,11 @@ export function StudyParticipantCard({
   }, [wantsLiveCamera, permission, requestPermission]);
 
   const handleFlipDeskCamera = () => {
-    setDeskFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+    if (onFlipDeskCamera) {
+      onFlipDeskCamera();
+      return;
+    }
+    setInternalDeskFacing((prev) => (prev === 'back' ? 'front' : 'back'));
   };
 
   const handleStartEditGoal = () => {
@@ -151,8 +204,8 @@ export function StudyParticipantCard({
       permission.canAskAgain === false
   );
 
-  const activeCameraFacing: CameraType = isFaceActive ? 'front' : deskFacing;
-  const isDarkStageOverlay = canRenderLiveCamera || isScreenSharing;
+  const activeCameraFacing: CameraType = isLocalFaceActive ? 'front' : deskFacing;
+  const isDarkStageOverlay = hasLiveVideoFeed || isScreenSharing;
   const canAskPeer = Boolean(
     !participant.isCurrentUser &&
       participant.privateChatEnabled &&
@@ -169,24 +222,34 @@ export function StudyParticipantCard({
       style={[
         styles.card,
         compact && styles.cardCompact,
+        hasLiveVideoFeed && styles.cardVideoActive,
         participant.isCurrentUser && styles.currentUserCard,
         isTopContributor && !participant.isCurrentUser && styles.topContributorCard,
         participant.isBot && styles.botCard,
       ]}
     >
-      {/* Clean Stage: Live CameraView, Screen Share Preview, or Circular Avatar */}
+      {/* Clean Stage: Live WebRTC Video Track, Local CameraView fallback, Screen Share, or Avatar */}
       <View
         style={[
           styles.visualStage,
           compact && styles.visualStageCompact,
           {
-            backgroundColor: canRenderLiveCamera
-              ? 'transparent'
-              : modeMeta.stageBg,
+            backgroundColor: hasLiveVideoFeed ? 'transparent' : modeMeta.stageBg,
           },
         ]}
       >
-        {canRenderLiveCamera ? (
+        {(isRemoteCameraOn || canRenderLocalWebRTCVideo) && videoTrackRef ? (
+          <LiveKitVideoTile
+            trackRef={videoTrackRef}
+            objectFit="cover"
+            mirror={
+              participant.isCurrentUser
+                ? activeCameraFacing === 'front'
+                : participant.cameraMode === 'front'
+            }
+            zOrder={0}
+          />
+        ) : canRenderLocalCameraPreview ? (
           <CameraView
             facing={activeCameraFacing}
             style={StyleSheet.absoluteFill}
@@ -259,7 +322,17 @@ export function StudyParticipantCard({
               </Text>
             </View>
 
-            {wantsLiveCamera ? (
+            {isLocalVideoStarting || isRemoteVideoPending ? (
+              <Text
+                style={[
+                  styles.videoConnectingHint,
+                  compact && styles.videoConnectingHintCompact,
+                ]}
+                numberOfLines={1}
+              >
+                {isLocalVideoStarting ? 'Starting cam…' : 'Connecting…'}
+              </Text>
+            ) : wantsLiveCamera ? (
               permissionBlocked ? (
                 <Text
                   style={[
@@ -313,7 +386,7 @@ export function StudyParticipantCard({
                 { color: modeMeta.pillText },
               ]}
             >
-              {canRenderLiveCamera
+              {hasLiveVideoFeed
                 ? isFaceActive
                   ? '● Face'
                   : '● Desk'
@@ -327,7 +400,7 @@ export function StudyParticipantCard({
             </Text>
           </View>
 
-          {canRenderLiveCamera && isDeskActive ? (
+          {participant.isCurrentUser && hasLiveVideoFeed && isLocalDeskActive ? (
             <Pressable
               style={[styles.flipBtn, compact && styles.flipBtnCompact]}
               onPress={handleFlipDeskCamera}
@@ -364,11 +437,12 @@ export function StudyParticipantCard({
           ) : null}
         </View>
 
-        {/* Bottom Info inside Stage (no gray tint/veil) */}
+        {/* Bottom Info inside Stage */}
         <View
           style={[
             styles.stageBottomOverlay,
             compact && styles.stageBottomOverlayCompact,
+            hasLiveVideoFeed && styles.stageBottomOverlayVideo,
           ]}
         >
           <View style={styles.nameRow}>
@@ -392,6 +466,27 @@ export function StudyParticipantCard({
               Lv.{participant.level}
             </Text>
           </View>
+
+          {participant.major ? (
+            <View
+              style={[
+                styles.majorTagPill,
+                compact && styles.majorTagPillCompact,
+                isDarkStageOverlay && styles.majorTagPillDark,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.majorTagText,
+                  compact && styles.majorTagTextCompact,
+                  isDarkStageOverlay && styles.majorTagTextDark,
+                ]}
+                numberOfLines={1}
+              >
+                🎓 {participant.major}
+              </Text>
+            </View>
+          ) : null}
 
           {!compact && participant.specialistBadge ? (
             <Text
@@ -525,6 +620,9 @@ const styles = StyleSheet.create({
   cardCompact: {
     borderRadius: 12,
   },
+  cardVideoActive: {
+    backgroundColor: 'transparent',
+  },
   currentUserCard: {
     borderColor: COLORS.maroon,
     borderWidth: 2,
@@ -538,15 +636,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.babyPinkBorder,
   },
   visualStage: {
-    flex: 1,
     width: '100%',
-    minHeight: 176,
+    height: 176,
     overflow: 'hidden',
     position: 'relative',
     justifyContent: 'space-between',
   },
   visualStageCompact: {
-    minHeight: 118,
+    height: 126,
   },
   screenShareStage: {
     justifyContent: 'center',
@@ -646,6 +743,23 @@ const styles = StyleSheet.create({
   avatarEmojiCompact: {
     fontSize: 27,
   },
+  videoConnectingHint: {
+    marginTop: 4,
+    fontSize: 10,
+    fontFamily: FONTS.bold,
+    color: COLORS.maroon,
+    backgroundColor: COLORS.butterYellow,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  videoConnectingHintCompact: {
+    marginTop: 2,
+    fontSize: 8.5,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
   stageTopOverlay: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -654,6 +768,7 @@ const styles = StyleSheet.create({
     paddingTop: 7,
     gap: 4,
     zIndex: 2,
+    elevation: 2,
   },
   stageTopOverlayCompact: {
     paddingHorizontal: 5,
@@ -748,11 +863,15 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     gap: 2,
     zIndex: 2,
+    elevation: 2,
   },
   stageBottomOverlayCompact: {
     paddingHorizontal: 5.5,
     paddingVertical: 4,
     gap: 1.5,
+  },
+  stageBottomOverlayVideo: {
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
   },
   nameRow: {
     flexDirection: 'row',
@@ -776,6 +895,35 @@ const styles = StyleSheet.create({
   },
   levelInlineTextCompact: {
     fontSize: 8.5,
+  },
+  majorTagPill: {
+    alignSelf: 'flex-start',
+    maxWidth: '100%',
+    backgroundColor: COLORS.babyPink,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 1.5,
+  },
+  majorTagPillCompact: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  majorTagPillDark: {
+    backgroundColor: 'rgba(90, 17, 32, 0.78)',
+    borderColor: COLORS.butterYellow,
+  },
+  majorTagText: {
+    fontSize: 9,
+    fontFamily: FONTS.bold,
+    color: COLORS.maroon,
+  },
+  majorTagTextCompact: {
+    fontSize: 7.5,
+  },
+  majorTagTextDark: {
+    color: COLORS.butterYellow,
   },
   specialistInlineText: {
     fontSize: 10,

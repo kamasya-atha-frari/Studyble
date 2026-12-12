@@ -1,4 +1,4 @@
-export type RoomCategory = 'General' | 'Major' | 'Course' | 'Interest';
+export type RoomCategory = 'General' | 'Course' | 'Interest';
 
 export type LiveMessageKind = 'question' | 'chat';
 
@@ -34,6 +34,8 @@ export interface ActiveLiveAnswer {
 
 export type StudyMode = 'avatar' | 'desk' | 'face' | 'screen';
 
+export type CameraPresenceMode = 'front' | 'desk' | 'off';
+
 export type AccountProvider = 'google' | 'guest';
 
 export type RankTitle = 'Learner' | 'Helper' | 'Pro Helper';
@@ -50,7 +52,10 @@ export type AmbientMixerState = Record<AmbientChannelKey, AmbientChannelState>;
 export interface StudyParticipant {
   id: string;
   name: string;
+  major?: string;
   studyMode: StudyMode;
+  isCameraOn?: boolean;
+  cameraMode?: CameraPresenceMode;
   level: number;
   points: number;
   weeklyHelpfulCount: number;
@@ -85,6 +90,7 @@ export interface StudyRoom {
   id: string;
   title: string;
   category: RoomCategory;
+  majorName?: string;
   coverImageUrl?: string;
   activeStudents: number;
   focusMinutes: number;

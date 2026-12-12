@@ -19,6 +19,112 @@ import {
 } from '../types/studyble';
 
 export const VERIFIED_VOTE_THRESHOLD = 3;
+export const GENERAL_ROOM_ID = 'general';
+
+export const ACADEMIC_MAJOR_OPTIONS: ReadonlyArray<string> = [
+  'Information Systems Management',
+  'Computer Science',
+  'Economics',
+  'Business',
+  'Psychology',
+  'Mathematics',
+  'Statistics',
+  'Visual Communication Design',
+];
+
+export function slugifyRoomKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+}
+
+/**
+ * Deterministic shared room IDs so any two users selecting the same
+ * Major, Course, or Interest always connect to the exact same Firebase RTDB node:
+ * - General:  rooms/general/participants
+ * - Major:    rooms/major-<slug>/participants
+ * - Course:   rooms/course-<slug>/participants
+ * - Interest: rooms/interest-<slug>/participants
+ */
+export function getMajorRoomId(majorName: string): string {
+  const slug = slugifyRoomKey(majorName) || 'general';
+  return `major-${slug}`;
+}
+
+export function getCourseRoomId(courseName: string): string {
+  const slug = slugifyRoomKey(courseName) || 'course';
+  return `course-${slug}`;
+}
+
+export function getInterestRoomId(interestName: string): string {
+  const slug = slugifyRoomKey(interestName) || 'interest';
+  return `interest-${slug}`;
+}
+
+const MAJOR_COVER_BY_ID: Record<string, string> = {
+  'major-information-systems-management':
+    'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=700&q=80',
+  'major-computer-science':
+    'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=700&q=80',
+  'major-economics':
+    'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
+  'major-business':
+    'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=700&q=80',
+  'major-psychology':
+    'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80',
+  'major-mathematics':
+    'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
+  'major-statistics':
+    'https://images.unsplash.com/photo-1543286386-713bdd548da4?auto=format&fit=crop&w=700&q=80',
+  'major-visual-communication-design':
+    'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=700&q=80',
+};
+
+const FALLBACK_MAJOR_COVERS: ReadonlyArray<string> = [
+  'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80',
+  'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
+  'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
+];
+
+function getMajorCoverUrl(majorName: string, index = 0): string {
+  const id = getMajorRoomId(majorName);
+  return (
+    MAJOR_COVER_BY_ID[id] ??
+    FALLBACK_MAJOR_COVERS[index % FALLBACK_MAJOR_COVERS.length]
+  );
+}
+
+export function buildMajorLiveRoom(majorName: string, index = 0): StudyRoom {
+  const cleanMajor = majorName.trim();
+  const id = getMajorRoomId(cleanMajor);
+  return {
+    id,
+    title: cleanMajor,
+    category: 'General',
+    majorName: cleanMajor,
+    coverImageUrl: getMajorCoverUrl(cleanMajor, index),
+    activeStudents: 0,
+    focusMinutes: 25,
+    isJoined: false,
+    participants: [],
+    messages: [],
+  };
+}
+
+export function buildMajorLiveRooms(extraMajor?: string): StudyRoom[] {
+  const majors: string[] = [...ACADEMIC_MAJOR_OPTIONS];
+  const cleanExtra = extraMajor?.trim();
+  if (
+    cleanExtra &&
+    !majors.some((m) => m.toLowerCase() === cleanExtra.toLowerCase())
+  ) {
+    majors.push(cleanExtra);
+  }
+  return majors.map((major, idx) => buildMajorLiveRoom(major, idx));
+}
 
 const KEYS = {
   ROOMS: '@studyble_rooms_v5',
@@ -27,7 +133,15 @@ const KEYS = {
   USERNAME_PROFILES: '@studyble_username_profiles_v1',
   SAVED_ACCOUNTS: '@studyble_saved_accounts_v1',
   BREAK_END_AT: '@studyble_break_end_at_ms_v1',
+  DEVICE_USER_ID: '@studyble_device_user_id_v1',
 } as const;
+
+const LEGACY_GENERAL_MOCK_PEER_IDS = new Set([
+  'peer-tari',
+  'peer-fajar',
+  'peer-salsa',
+  'peer-kevin',
+]);
 
 export type RegisteredUserProfiles = Record<string, StudyProfileState>;
 
@@ -37,7 +151,6 @@ export function normalizeUsernameKey(username: string): string {
 
 const VALID_CATEGORIES: ReadonlyArray<RoomCategory> = [
   'General',
-  'Major',
   'Course',
   'Interest',
 ];
@@ -318,63 +431,15 @@ export const INITIAL_ROOMS: StudyRoom[] = [
     ],
   },
   {
-    id: 'room-2',
-    title: 'Quiet Exam Prep & Pomodoro',
+    id: GENERAL_ROOM_ID,
+    title: 'General Study Room',
     category: 'General',
-    activeStudents: 22,
+    coverImageUrl:
+      'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
+    activeStudents: 0,
     focusMinutes: 50,
     isJoined: false,
-    participants: [
-      {
-        id: 'peer-tari',
-        name: 'Tari Wulandari',
-        studyMode: 'desk',
-        level: 12,
-        points: 124,
-        weeklyHelpfulCount: 14,
-        specialistBadge: 'Pro at Statistics',
-        currentGoal: 'Summarizing hypothesis testing & p-value interpretations',
-        privateChatEnabled: true,
-        privateChatMotif: 'Ready to help with Statistics & exam prep notes',
-        avatarEmoji: '🐱',
-      },
-      {
-        id: 'peer-fajar',
-        name: 'Fajar Nugroho',
-        studyMode: 'avatar',
-        level: 4,
-        points: 46,
-        weeklyHelpfulCount: 6,
-        currentGoal: '50-minute uninterrupted reading block for Chapter 3',
-        privateChatEnabled: true,
-        privateChatMotif: 'Open for quick study accountability check-ins',
-        avatarEmoji: '🐨',
-      },
-      {
-        id: 'peer-salsa',
-        name: 'Salsa Azzahra',
-        studyMode: 'face',
-        level: 7,
-        points: 75,
-        weeklyHelpfulCount: 10,
-        specialistBadge: 'Pro at Math',
-        currentGoal: 'Working through calculus integration practice set',
-        privateChatEnabled: true,
-        privateChatMotif: 'Ask me about derivatives & integrals',
-        avatarEmoji: '🐣',
-      },
-      {
-        id: 'peer-kevin',
-        name: 'Kevin Santoso',
-        studyMode: 'desk',
-        level: 2,
-        points: 22,
-        weeklyHelpfulCount: 3,
-        currentGoal: 'Reviewing flashcards for microeconomics midterm',
-        privateChatEnabled: false,
-        avatarEmoji: '🦁',
-      },
-    ],
+    participants: [],
     messages: [
       {
         id: 'm-4',
@@ -397,218 +462,6 @@ export const INITIAL_ROOMS: StudyRoom[] = [
         createdAt: '2m ago',
       },
     ],
-  },
-  {
-    id: 'room-3',
-    title: 'Mobile & Systems Sprint Room',
-    category: 'Major',
-    activeStudents: 9,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-bima',
-        name: 'Bima Aditya',
-        studyMode: 'face',
-        level: 9,
-        points: 92,
-        weeklyHelpfulCount: 12,
-        specialistBadge: 'Pro at Statistics',
-        currentGoal: 'Designing clean AsyncStorage state persistence in Expo',
-        privateChatEnabled: true,
-        privateChatMotif: 'Happy to help debug React Native & TypeScript',
-        avatarEmoji: '🦝',
-      },
-      {
-        id: 'peer-alya',
-        name: 'Alya Kirana',
-        studyMode: 'desk',
-        level: 5,
-        points: 54,
-        weeklyHelpfulCount: 8,
-        specialistBadge: 'Pro at Math',
-        currentGoal: 'Finalizing ERD normalization and API contract docs',
-        privateChatEnabled: true,
-        privateChatMotif: 'Open for database modeling & Math review',
-        avatarEmoji: '🦢',
-      },
-      {
-        id: 'peer-reza',
-        name: 'Reza Kurnia',
-        studyMode: 'avatar',
-        level: 2,
-        points: 21,
-        weeklyHelpfulCount: 3,
-        currentGoal: 'Building responsive card grids for mobile sprint',
-        privateChatEnabled: false,
-        avatarEmoji: '🐸',
-      },
-    ],
-    messages: [
-      {
-        id: 'm-6',
-        sender: 'Bima Aditya',
-        text: 'Why should React Native state updates stay immutable?',
-        kind: 'question',
-        votes: 2,
-        hasVoted: false,
-        verified: false,
-        createdAt: '3m ago',
-      },
-    ],
-  },
-  {
-    id: 'room-major-mathematics',
-    title: 'Mathematics',
-    category: 'Major',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 7,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-math-1',
-        name: 'Salsa Azzahra',
-        studyMode: 'desk',
-        level: 7,
-        points: 75,
-        weeklyHelpfulCount: 10,
-        specialistBadge: 'Pro at Math',
-        currentGoal: 'Linear Algebra eigenvalues & vector space proofs',
-        privateChatEnabled: true,
-        privateChatMotif: 'Happy to review Calculus & Linear Algebra proofs',
-        avatarEmoji: '🐣',
-      },
-      {
-        id: 'peer-math-2',
-        name: 'Alya Kirana',
-        studyMode: 'avatar',
-        level: 5,
-        points: 54,
-        weeklyHelpfulCount: 7,
-        specialistBadge: 'Pro at Math',
-        currentGoal: 'Discrete Mathematics graph theory exercises',
-        privateChatEnabled: true,
-        privateChatMotif: 'Open for Discrete Math & logic drills',
-        avatarEmoji: '🦢',
-      },
-    ],
-    messages: [],
-  },
-  {
-    id: 'room-major-statistics',
-    title: 'Statistics',
-    category: 'Major',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 8,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-stats-1',
-        name: 'Tari Wulandari',
-        studyMode: 'desk',
-        level: 12,
-        points: 124,
-        weeklyHelpfulCount: 14,
-        specialistBadge: 'Pro at Statistics',
-        currentGoal: 'Regression Analysis residual diagnostics & ANOVA',
-        privateChatEnabled: true,
-        privateChatMotif: 'Ready to help with Probability Theory & Regression',
-        avatarEmoji: '🐱',
-      },
-      {
-        id: 'peer-stats-2',
-        name: 'Nadia Putri',
-        studyMode: 'avatar',
-        level: 8,
-        points: 84,
-        weeklyHelpfulCount: 11,
-        specialistBadge: 'Pro at Statistics',
-        currentGoal: 'Applied Statistics confidence interval practice set',
-        privateChatEnabled: true,
-        privateChatMotif: 'Happy to discuss distributions & hypothesis tests',
-        avatarEmoji: '🦊',
-      },
-    ],
-    messages: [],
-  },
-  {
-    id: 'room-major-economics',
-    title: 'Economics',
-    category: 'Major',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 7,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-econ-1',
-        name: 'Kevin Santoso',
-        studyMode: 'desk',
-        level: 5,
-        points: 52,
-        weeklyHelpfulCount: 8,
-        currentGoal: 'Microeconomics elasticity & market equilibrium notes',
-        privateChatEnabled: true,
-        privateChatMotif: 'Happy to review Microeconomics & Macroeconomics',
-        avatarEmoji: '🦁',
-      },
-      {
-        id: 'peer-econ-2',
-        name: 'Dina Kartika',
-        studyMode: 'avatar',
-        level: 6,
-        points: 64,
-        weeklyHelpfulCount: 9,
-        specialistBadge: 'Pro at Statistics',
-        currentGoal: 'Econometrics OLS regression assumptions & lab sheet',
-        privateChatEnabled: true,
-        privateChatMotif: 'Open for Econometrics & regression questions',
-        avatarEmoji: '🦋',
-      },
-    ],
-    messages: [],
-  },
-  {
-    id: 'room-major-business',
-    title: 'Business',
-    category: 'Major',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 8,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-biz-1',
-        name: 'Fajar Nugroho',
-        studyMode: 'desk',
-        level: 6,
-        points: 61,
-        weeklyHelpfulCount: 9,
-        currentGoal: 'Marketing strategy case study & positioning canvas',
-        privateChatEnabled: true,
-        privateChatMotif: 'Ready to discuss Management & Marketing frameworks',
-        avatarEmoji: '🐨',
-      },
-      {
-        id: 'peer-biz-2',
-        name: 'Hana Salma',
-        studyMode: 'avatar',
-        level: 4,
-        points: 44,
-        weeklyHelpfulCount: 6,
-        currentGoal: 'Entrepreneurship pitch deck & financial projections',
-        privateChatEnabled: true,
-        privateChatMotif: 'Happy to brainstorm Entrepreneurship & business plans',
-        avatarEmoji: '🐻',
-      },
-    ],
-    messages: [],
   },
   {
     id: 'room-interest-art',
@@ -730,7 +583,7 @@ export const INITIAL_QUESTIONS: QuestionItem[] = [
     detail: 'Sometimes it is tricky to separate side effects from derived calculations in state.',
     topic: 'Mobile Dev',
     author: 'Nadia Kusuma',
-    roomId: 'room-3',
+    roomId: 'room-1',
     roomTitle: 'Data Structures & Algorithms',
     createdAt: '18m ago',
     createdAtMs: Date.now() - 18 * 60 * 1000,
@@ -751,8 +604,8 @@ export const INITIAL_QUESTIONS: QuestionItem[] = [
     detail: 'Usually I get distracted around minute 10 and switch apps.',
     topic: 'Study Habit',
     author: 'Dimas Arya',
-    roomId: 'room-2',
-    roomTitle: 'Quiet Library Desk',
+    roomId: GENERAL_ROOM_ID,
+    roomTitle: 'General Study Room',
     createdAt: '32m ago',
     createdAtMs: Date.now() - 32 * 60 * 1000,
     votes: 4,
@@ -785,17 +638,6 @@ export const INITIAL_PROFILE: StudyProfileState = {
   verifiedItemIds: [],
   ambientMixer: INITIAL_AMBIENT_MIXER,
 };
-
-export const ACADEMIC_MAJOR_OPTIONS: ReadonlyArray<string> = [
-  'Information Systems Management',
-  'Computer Science',
-  'Economics',
-  'Business',
-  'Psychology',
-  'Mathematics',
-  'Statistics',
-  'Visual Communication Design',
-];
 
 const LEGACY_ACADEMIC_TO_ENGLISH: Record<string, string> = {
   'manajemen sistem informasi': 'Information Systems Management',
@@ -929,6 +771,13 @@ function normalizeParticipant(
     id: typeof raw.id === 'string' && raw.id ? raw.id : `peer-${fallbackIndex}`,
     name: raw.name.trim(),
     studyMode,
+    isCameraOn: Boolean(raw.isCameraOn),
+    cameraMode:
+      raw.cameraMode === 'front' ||
+      raw.cameraMode === 'desk' ||
+      raw.cameraMode === 'off'
+        ? raw.cameraMode
+        : 'off',
     level,
     points,
     weeklyHelpfulCount:
@@ -952,6 +801,10 @@ function normalizeParticipant(
       typeof raw.avatarEmoji === 'string' && raw.avatarEmoji.trim()
         ? raw.avatarEmoji.trim()
         : '📚',
+    major:
+      typeof raw.major === 'string' && raw.major.trim()
+        ? translateLegacyAcademicName(raw.major)
+        : undefined,
     isBot: Boolean(raw.isBot),
     isCurrentUser: Boolean(raw.isCurrentUser),
   };
@@ -961,33 +814,70 @@ function normalizeRooms(raw: unknown): StudyRoom[] {
   if (!Array.isArray(raw)) return INITIAL_ROOMS;
 
   const parsed: StudyRoom[] = [];
+  const seenIds = new Set<string>();
   for (let i = 0; i < raw.length; i += 1) {
     const item = raw[i];
     if (!isRecord(item) || typeof item.id !== 'string' || typeof item.title !== 'string') {
       continue;
     }
 
-    const category: RoomCategory = VALID_CATEGORIES.includes(item.category as RoomCategory)
+    const translatedTitle = translateLegacyAcademicName(item.title);
+    const rawMajorName =
+      typeof item.majorName === 'string' && item.majorName.trim()
+        ? translateLegacyAcademicName(item.majorName)
+        : undefined;
+    const isLegacyMajorRoom =
+      item.category === 'Major' ||
+      item.id === 'room-3' ||
+      item.id.startsWith('room-major-') ||
+      item.id.startsWith('major-') ||
+      Boolean(rawMajorName);
+
+    // Keep all Major rooms inside the 'General' tab/page, each with its own canonical major-* room ID
+    const category: RoomCategory = isLegacyMajorRoom
+      ? 'General'
+      : VALID_CATEGORIES.includes(item.category as RoomCategory)
       ? (item.category as RoomCategory)
       : 'General';
+
+    const majorName = isLegacyMajorRoom
+      ? rawMajorName ?? translatedTitle
+      : undefined;
+
+    // Canonical shared room IDs across all devices:
+    // 'general', 'major-<slug>', 'course-<slug>', 'interest-<slug>'
+    const normalizedRoomId = majorName
+      ? getMajorRoomId(majorName)
+      : category === 'Course'
+      ? getCourseRoomId(translatedTitle)
+      : category === 'Interest'
+      ? getInterestRoomId(translatedTitle)
+      : GENERAL_ROOM_ID;
+
+    if (seenIds.has(normalizedRoomId)) {
+      continue;
+    }
+    seenIds.add(normalizedRoomId);
 
     const rawMessages = Array.isArray(item.messages) ? item.messages : [];
     const messages = rawMessages
       .map((msg, idx) => normalizeMessage(msg, idx))
       .filter((msg): msg is LiveMessageItem => msg !== null);
 
-    const seedMatch = INITIAL_ROOMS.find((seed) => seed.id === item.id);
+    const seedMatch = INITIAL_ROOMS.find((seed) => seed.id === normalizedRoomId);
     const rawParticipants = Array.isArray(item.participants) ? item.participants : null;
     const normalizedParticipants = rawParticipants
       ? rawParticipants
           .map((p, idx) => normalizeParticipant(p, idx))
           .filter((p): p is StudyParticipant => p !== null)
       : seedMatch?.participants ?? [];
-    // Upgrade room-1 automatically when older cached storage had fewer than the 100-participant seed
+    // Keep General & Major rooms free of legacy static mock peers so Firebase RTDB counts stay accurate
     const participants =
-      seedMatch &&
-      seedMatch.id === 'room-1' &&
-      normalizedParticipants.length < seedMatch.participants.length
+      normalizedRoomId === GENERAL_ROOM_ID || Boolean(majorName)
+        ? []
+        : seedMatch &&
+          seedMatch.id === 'room-1' &&
+          normalizedParticipants.length < seedMatch.participants.length
         ? seedMatch.participants
         : normalizedParticipants;
 
@@ -1082,15 +972,25 @@ function normalizeRooms(raw: unknown): StudyRoom[] {
         : null;
 
     parsed.push({
-      id: item.id,
-      title: translateLegacyAcademicName(item.title),
+      id: normalizedRoomId,
+      title:
+        normalizedRoomId === GENERAL_ROOM_ID &&
+        (translatedTitle === 'Quiet Exam Prep & Pomodoro' ||
+          translatedTitle === 'Quiet Library Desk')
+          ? 'General Study Room'
+          : majorName ?? translatedTitle,
       category,
+      majorName,
       coverImageUrl:
         typeof item.coverImageUrl === 'string' && item.coverImageUrl.trim()
           ? item.coverImageUrl.trim()
-          : seedMatch?.coverImageUrl,
+          : seedMatch?.coverImageUrl ??
+            (majorName ? getMajorCoverUrl(majorName, i) : undefined),
       activeStudents:
-        typeof item.activeStudents === 'number' && Number.isFinite(item.activeStudents)
+        normalizedRoomId === GENERAL_ROOM_ID || Boolean(majorName)
+          ? 0
+          : typeof item.activeStudents === 'number' &&
+            Number.isFinite(item.activeStudents)
           ? Math.max(0, Math.floor(item.activeStudents))
           : 0,
       focusMinutes:
@@ -1107,29 +1007,17 @@ function normalizeRooms(raw: unknown): StudyRoom[] {
 
   if (parsed.length === 0) return INITIAL_ROOMS;
 
-  let merged = [...parsed];
-
-  // Ensure standalone Major rooms are available on existing installs
-  const standaloneMajorSeedIds = [
-    'room-major-mathematics',
-    'room-major-statistics',
-    'room-major-economics',
-    'room-major-business',
-  ];
-  for (const seedId of standaloneMajorSeedIds) {
-    const seedRoom = INITIAL_ROOMS.find((room) => room.id === seedId);
-    if (!seedRoom) continue;
-    const alreadyExists = merged.some(
-      (room) =>
-        room.category === 'Major' &&
-        room.title.trim().toLowerCase() === seedRoom.title.toLowerCase()
-    );
-    if (!alreadyExists) {
-      merged.push(seedRoom);
+  // Ensure the open General room always exists on existing installs
+  const result = [...parsed];
+  const hasGeneralRoom = result.some((room) => room.id === GENERAL_ROOM_ID);
+  if (!hasGeneralRoom) {
+    const seedGeneral = INITIAL_ROOMS.find((room) => room.id === GENERAL_ROOM_ID);
+    if (seedGeneral) {
+      result.unshift({ ...seedGeneral });
     }
   }
 
-  return merged;
+  return result;
 }
 
 function normalizeCooldowns(raw: unknown): Record<string, number> {
@@ -1375,6 +1263,42 @@ export async function saveRegisteredUserProfiles(
   }
 }
 
+export async function getOrCreateDeviceUserId(): Promise<string> {
+  // On Web, prefer per-tab sessionStorage so two browser tabs on the same computer
+  // get distinct identities for both Firebase presence and LiveKit WebRTC.
+  try {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      const tabId = window.sessionStorage.getItem(KEYS.DEVICE_USER_ID);
+      if (tabId && tabId.trim().length > 0) {
+        return tabId.trim();
+      }
+      const generatedTabId = `user-${Date.now().toString(36)}-${Math.random()
+        .toString(36)
+        .slice(2, 10)}`;
+      window.sessionStorage.setItem(KEYS.DEVICE_USER_ID, generatedTabId);
+      return generatedTabId;
+    }
+  } catch {
+    // Fall through to AsyncStorage if sessionStorage is unavailable
+  }
+
+  try {
+    const existing = await AsyncStorage.getItem(KEYS.DEVICE_USER_ID);
+    if (existing && existing.trim().length > 0) {
+      return existing.trim();
+    }
+    const generated = `user-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
+    await AsyncStorage.setItem(KEYS.DEVICE_USER_ID, generated);
+    return generated;
+  } catch {
+    return `user-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 10)}`;
+  }
+}
+
 export async function saveRooms(rooms: StudyRoom[]): Promise<void> {
   try {
     await AsyncStorage.setItem(KEYS.ROOMS, JSON.stringify(rooms));
@@ -1494,11 +1418,6 @@ const GENERATED_COVER_BY_CATEGORY: Record<RoomCategory, ReadonlyArray<string>> =
   General: [
     'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
   ],
-  Major: [
-    'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=700&q=80',
-  ],
   Course: [
     'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=700&q=80',
     'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
@@ -1511,15 +1430,6 @@ const GENERATED_COVER_BY_CATEGORY: Record<RoomCategory, ReadonlyArray<string>> =
     'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=700&q=80',
   ],
 };
-
-function slugifyRoomKey(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 36);
-}
 
 function hashTitleIndex(value: string, modulo: number): number {
   let hash = 0;
@@ -1598,66 +1508,69 @@ function createOrReuseRoomForSelection(
   category: RoomCategory,
   existingPool: StudyRoom[],
   usedIds: Set<string>,
-  indexSeed: number
+  _indexSeed: number
 ): StudyRoom {
-  const normalizedTitle = title.trim().toLowerCase();
+  const cleanTitle = title.trim();
+  const normalizedTitle = cleanTitle.toLowerCase();
+  const canonicalId =
+    category === 'Course'
+      ? getCourseRoomId(cleanTitle)
+      : category === 'Interest'
+      ? getInterestRoomId(cleanTitle)
+      : GENERAL_ROOM_ID;
 
-  // 1. Preserve existing room (messages, votes, archive, participants, cover, joined state)
+  // 1. Preserve existing room (messages, votes, archive, cover, joined state)
   const existingMatch = existingPool.find(
     (room) =>
-      room.category === category &&
-      room.title.trim().toLowerCase() === normalizedTitle
+      room.id === canonicalId ||
+      (room.category === category &&
+        room.title.trim().toLowerCase() === normalizedTitle)
   );
   if (existingMatch) {
-    usedIds.add(existingMatch.id);
-    if (existingMatch.isJoined) {
-      return { ...existingMatch };
-    }
+    usedIds.add(canonicalId);
     return {
       ...existingMatch,
+      id: canonicalId,
+      title: cleanTitle,
+      category,
       isJoined: true,
-      activeStudents: existingMatch.activeStudents + 1,
+      participants: [],
     };
   }
 
-  // 2. Reuse matching curated seed room from INITIAL_ROOMS if available
+  // 2. Reuse matching curated seed room cover/messages from INITIAL_ROOMS if available
   const seedMatch = INITIAL_ROOMS.find(
     (room) =>
       room.category === category &&
       room.title.trim().toLowerCase() === normalizedTitle
   );
-  if (seedMatch && !usedIds.has(seedMatch.id)) {
-    usedIds.add(seedMatch.id);
+  if (seedMatch && !usedIds.has(canonicalId)) {
+    usedIds.add(canonicalId);
     return {
       ...seedMatch,
+      id: canonicalId,
+      title: cleanTitle,
+      category,
       isJoined: true,
-      activeStudents: seedMatch.isJoined
-        ? seedMatch.activeStudents
-        : seedMatch.activeStudents + 1,
+      activeStudents: 0,
+      participants: [],
     };
   }
 
-  // 3. Provision a fresh room for this course / interest / major
-  const slug = slugifyRoomKey(title) || `custom-${indexSeed + 1}`;
-  const candidateId = `room-${category.toLowerCase()}-${slug}`;
-  const uniqueId = usedIds.has(candidateId)
-    ? `${candidateId}-${Date.now()}-${indexSeed}`
-    : candidateId;
-  usedIds.add(uniqueId);
-
+  // 3. Provision a fresh deterministic room for this Course or Interest
+  usedIds.add(canonicalId);
   const covers = GENERATED_COVER_BY_CATEGORY[category];
-  const coverImageUrl = covers[hashTitleIndex(title, covers.length)];
-  const starterPeers = buildStarterPeersForRoom(title, category);
+  const coverImageUrl = covers[hashTitleIndex(cleanTitle, covers.length)];
 
   return {
-    id: uniqueId,
-    title: title.trim(),
+    id: canonicalId,
+    title: cleanTitle,
     category,
     coverImageUrl,
-    activeStudents: starterPeers.length + 1,
+    activeStudents: 0,
     focusMinutes: 25,
     isJoined: true,
-    participants: starterPeers,
+    participants: [],
     messages: [],
   };
 }
@@ -1665,52 +1578,70 @@ function createOrReuseRoomForSelection(
 export function ensureRoomsForAcademicProfile(
   existingRooms: StudyRoom[],
   selections: {
-    jurusan: string;
+    jurusan?: string;
     courses: string[];
     interests: string[];
   }
 ): StudyRoom[] {
-  const cleanMajor = selections.jurusan.trim();
   const cleanCourses = dedupeCleanLabels(selections.courses);
   const cleanInterests = dedupeCleanLabels(selections.interests);
 
   const usedIds = new Set<string>();
 
-  // Keep all General rooms intact
-  const generalRooms = existingRooms
-    .filter((room) => room.category === 'General')
-    .map((room) => {
-      usedIds.add(room.id);
-      return { ...room };
-    });
-
-  // Keep existing Major rooms and ensure the selected Major room exists and is joined
-  const existingMajors = existingRooms.filter(
-    (room) => room.category === 'Major'
+  // 1. Keep the shared open General room ('general')
+  const existingGeneral = existingRooms.find(
+    (room) => room.id === GENERAL_ROOM_ID
   );
-  const syncedMajors: StudyRoom[] = [];
-  if (cleanMajor) {
-    const selectedMajorRoom = createOrReuseRoomForSelection(
-      cleanMajor,
-      'Major',
-      existingMajors,
-      usedIds,
-      0
-    );
-    syncedMajors.push(selectedMajorRoom);
-  }
-  for (const room of existingMajors) {
-    if (usedIds.has(room.id)) continue;
-    usedIds.add(room.id);
-    syncedMajors.push({ ...room });
+  const seedGeneral = INITIAL_ROOMS.find((room) => room.id === GENERAL_ROOM_ID);
+  const generalAndMajorRooms: StudyRoom[] = [];
+  if (existingGeneral) {
+    const unifiedGeneral: StudyRoom = {
+      ...existingGeneral,
+      id: GENERAL_ROOM_ID,
+      category: 'General',
+      majorName: undefined,
+    };
+    usedIds.add(unifiedGeneral.id);
+    generalAndMajorRooms.push(unifiedGeneral);
+  } else if (seedGeneral) {
+    usedIds.add(seedGeneral.id);
+    generalAndMajorRooms.push({ ...seedGeneral });
   }
 
-  // Strictly align Course rooms with profile.courses while preserving existing room data
+  // 2. Provision ONLY the single Major live room matching the user's selected Major
+  //    Uses a consistent normalized ID (`major-<slug>`) so all users with the same major
+  //    meet in the exact same Firebase RTDB node (`rooms/major-<slug>/participants`).
+  const cleanMajor = selections.jurusan?.trim();
+  if (cleanMajor) {
+    const majorSeed = buildMajorLiveRoom(cleanMajor, 0);
+    const existingMajor = existingRooms.find(
+      (room) =>
+        room.id === majorSeed.id ||
+        (room.majorName &&
+          room.majorName.trim().toLowerCase() === cleanMajor.toLowerCase())
+    );
+    usedIds.add(majorSeed.id);
+    if (existingMajor) {
+      generalAndMajorRooms.push({
+        ...existingMajor,
+        id: majorSeed.id,
+        title: majorSeed.title,
+        category: 'General',
+        majorName: cleanMajor,
+        coverImageUrl: existingMajor.coverImageUrl ?? majorSeed.coverImageUrl,
+        participants: [],
+      });
+    } else {
+      generalAndMajorRooms.push({ ...majorSeed });
+    }
+  }
+
+  // 3. Strictly align Course rooms with profile.courses while preserving existing room data
   const syncedCourses = cleanCourses.map((course, idx) =>
     createOrReuseRoomForSelection(course, 'Course', existingRooms, usedIds, idx)
   );
 
-  // Strictly align Interest rooms with profile.interests while preserving existing room data
+  // 4. Strictly align Interest rooms with profile.interests while preserving existing room data
   const syncedInterests = cleanInterests.map((interest, idx) =>
     createOrReuseRoomForSelection(
       interest,
@@ -1721,12 +1652,7 @@ export function ensureRoomsForAcademicProfile(
     )
   );
 
-  return [
-    ...generalRooms,
-    ...syncedMajors,
-    ...syncedCourses,
-    ...syncedInterests,
-  ];
+  return [...generalAndMajorRooms, ...syncedCourses, ...syncedInterests];
 }
 
 export async function resetStudybleData(): Promise<void> {

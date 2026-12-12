@@ -56,6 +56,7 @@ import {
   RegisteredUserProfiles,
   VERIFIED_VOTE_THRESHOLD,
   ensureRoomsForAcademicProfile,
+  getOrCreateDeviceUserId,
   loadBreakEndAtMs,
   loadStudybleData,
   normalizeUsernameKey,
@@ -222,6 +223,7 @@ export default function App() {
   const [rooms, setRooms] = useState<StudyRoom[]>(INITIAL_ROOMS);
   const [questions, setQuestions] = useState<QuestionItem[]>(INITIAL_QUESTIONS);
   const [profile, setProfile] = useState<StudyProfileState>(INITIAL_PROFILE);
+  const [deviceUserId, setDeviceUserId] = useState<string>('current-user');
   const [registeredProfiles, setRegisteredProfiles] =
     useState<RegisteredUserProfiles>({});
   const [hasConfirmedUsername, setHasConfirmedUsername] =
@@ -294,11 +296,14 @@ export default function App() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const [data, persistedBreakEndAtMs] = await Promise.all([
-        loadStudybleData(),
-        loadBreakEndAtMs(),
-      ]);
+      const [data, persistedBreakEndAtMs, resolvedDeviceUserId] =
+        await Promise.all([
+          loadStudybleData(),
+          loadBreakEndAtMs(),
+          getOrCreateDeviceUserId(),
+        ]);
       if (!active) return;
+      setDeviceUserId(resolvedDeviceUserId);
       // Always start with camera OFF ('avatar') on app startup
       const loadedProfile: StudyProfileState = {
         ...data.profile,
@@ -385,53 +390,6 @@ export default function App() {
       return updated;
     });
   }, []);
-
-  const handleCreateInterestRoom = useCallback(
-    (title: string, coverImageUrl?: string) => {
-      const cleanTitle = title.trim();
-      if (!cleanTitle) return;
-
-      const newRoom: StudyRoom = {
-        id: `room-interest-${Date.now()}`,
-        title: cleanTitle,
-        category: 'Interest',
-        coverImageUrl,
-        activeStudents: 1,
-        focusMinutes: Math.max(1, profileRef.current.defaultFocusMinutes),
-        isJoined: false,
-        participants: [],
-        messages: [],
-      };
-
-      setRooms((prev) => {
-        const alreadyExists = prev.some(
-          (room) =>
-            room.category === 'Interest' &&
-            room.title.trim().toLowerCase() === cleanTitle.toLowerCase()
-        );
-        const updated = alreadyExists ? prev : [...prev, newRoom];
-        roomsRef.current = updated;
-        void saveRooms(updated);
-        return updated;
-      });
-
-      // Keep profile.interests synchronized with newly created Interest groups
-      setProfile((prev) => {
-        const hasInterest = prev.interests.some(
-          (item) => item.trim().toLowerCase() === cleanTitle.toLowerCase()
-        );
-        if (hasInterest) return prev;
-        const updatedProfile: StudyProfileState = {
-          ...prev,
-          interests: [...prev.interests, cleanTitle],
-        };
-        profileRef.current = updatedProfile;
-        void saveProfile(updatedProfile);
-        return updatedProfile;
-      });
-    },
-    []
-  );
 
   const handleLeaveRoom = useCallback((roomId: string) => {
     setRooms((prev) => {
@@ -1660,6 +1618,11 @@ export default function App() {
                         handleEnterLiveRoom(roomId);
                         navigation.navigate('LiveRoom', { roomId });
                       }}
+                      onOpenManageProfile={() =>
+                        navigation
+                          .getParent()
+                          ?.navigate('ProfileTab', { screen: 'ManageProfile' })
+                      }
                       focusMinutes={focusMinutes}
                       secondsLeft={secondsLeft}
                       isRunning={isRunning}
@@ -1667,7 +1630,6 @@ export default function App() {
                       onSetFocusMinutes={handleSetFocusMinutes}
                       onToggleTimer={handleToggleTimer}
                       onResetTimer={handleResetTimer}
-                      onCreateInterestRoom={handleCreateInterestRoom}
                     />
                   )}
                 </RoomsStack.Screen>
@@ -1676,6 +1638,7 @@ export default function App() {
                     <LiveRoomScreen
                       room={rooms.find((r) => r.id === route.params.roomId)}
                       profile={profile}
+                      deviceUserId={deviceUserId}
                       onLeaveRoom={(roomId) => {
                         handleLeaveRoom(roomId);
                         navigation.goBack();

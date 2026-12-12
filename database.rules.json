@@ -1,0 +1,14 @@
+{
+  "rules": {
+    "rooms": {
+      "$roomId": {
+        "participants": {
+          ".read": true,
+          "$userId": {
+            ".write": "newData.exists() ? (newData.hasChildren(['userId', 'name', 'studyMode', 'lastSeenAt']) && newData.child('userId').val() === $userId) : true"
+          }
+        }
+      }
+    }
+  }
+}

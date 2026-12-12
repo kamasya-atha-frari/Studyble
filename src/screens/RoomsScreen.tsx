@@ -1,32 +1,41 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
-  KeyboardAvoidingView,
   LayoutChangeEvent,
-  Modal,
-  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import {
   ContainerBounds,
   DraggablePomodoroClock,
 } from '../components/DraggablePomodoroClock';
-import { EmptyStateBox } from '../components/EmptyStateBox';
 import { PomodoroDurationModal } from '../components/PomodoroDurationModal';
+import { isFirebaseConfigured } from '../services/firebaseConfig';
+import {
+  getSharedRoomId,
+  subscribeToRoomParticipantCounts,
+} from '../services/liveRoomPresence';
+import {
+  GENERAL_ROOM_ID,
+  getCourseRoomId,
+  getInterestRoomId,
+  getMajorRoomId,
+} from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
 import { RoomCategory, StudyProfileState, StudyRoom } from '../types/studyble';
+import { getDisplayedParticipantCount } from '../utils/ambientBots';
 
 interface RoomsScreenProps {
   rooms: StudyRoom[];
   profile: StudyProfileState;
   onEnterLiveRoom: (roomId: string) => void;
+  onOpenManageProfile?: () => void;
   focusMinutes: number;
   secondsLeft: number;
   isRunning: boolean;
@@ -34,7 +43,6 @@ interface RoomsScreenProps {
   onSetFocusMinutes: (minutes: number) => void;
   onToggleTimer: () => void;
   onResetTimer: () => void;
-  onCreateInterestRoom: (title: string, coverImageUrl?: string) => void;
 }
 
 interface RoomCoverTheme {
@@ -48,13 +56,6 @@ interface CoverPresetOption {
   uri: string;
   fallbackBg: string;
 }
-
-const CATEGORIES: ReadonlyArray<RoomCategory> = [
-  'General',
-  'Major',
-  'Course',
-  'Interest',
-];
 
 const INTEREST_COVER_PRESETS: ReadonlyArray<CoverPresetOption> = [
   {
@@ -96,33 +97,9 @@ const INTEREST_COVER_PRESETS: ReadonlyArray<CoverPresetOption> = [
 ];
 
 const ROOM_COVER_BY_ID: Record<string, RoomCoverTheme> = {
-  'room-1': {
-    uri: 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#DCE8E5',
-  },
-  'room-2': {
+  general: {
     uri: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
     fallbackBg: '#EFE6D8',
-  },
-  'room-3': {
-    uri: 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#DDE5F0',
-  },
-  'room-interest-art': {
-    uri: INTEREST_COVER_PRESETS[0].uri,
-    fallbackBg: INTEREST_COVER_PRESETS[0].fallbackBg,
-  },
-  'room-interest-food': {
-    uri: INTEREST_COVER_PRESETS[1].uri,
-    fallbackBg: INTEREST_COVER_PRESETS[1].fallbackBg,
-  },
-  'room-interest-sports': {
-    uri: INTEREST_COVER_PRESETS[2].uri,
-    fallbackBg: INTEREST_COVER_PRESETS[2].fallbackBg,
-  },
-  'room-interest-social': {
-    uri: INTEREST_COVER_PRESETS[3].uri,
-    fallbackBg: INTEREST_COVER_PRESETS[3].fallbackBg,
   },
 };
 
@@ -134,10 +111,6 @@ const ROOM_COVER_BY_CATEGORY: Record<RoomCategory, RoomCoverTheme> = {
   General: {
     uri: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
     fallbackBg: '#EFE6D8',
-  },
-  Major: {
-    uri: 'https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#DDE5F0',
   },
   Interest: {
     uri: INTEREST_COVER_PRESETS[4].uri,
@@ -160,7 +133,9 @@ function getRoomCover(room: StudyRoom): RoomCoverTheme {
 
 export function RoomsScreen({
   rooms,
+  profile,
   onEnterLiveRoom,
+  onOpenManageProfile,
   focusMinutes,
   secondsLeft,
   isRunning,
@@ -168,17 +143,13 @@ export function RoomsScreen({
   onSetFocusMinutes,
   onToggleTimer,
   onResetTimer,
-  onCreateInterestRoom,
 }: RoomsScreenProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const [selectedCategory, setSelectedCategory] = useState<RoomCategory>('General');
+  const isFocused = useIsFocused();
   const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
-  const [createModalVisible, setCreateModalVisible] = useState<boolean>(false);
-  const [newGroupTitle, setNewGroupTitle] = useState<string>('');
-  const [selectedPresetId, setSelectedPresetId] = useState<string>(
-    INTEREST_COVER_PRESETS[0].id
-  );
-  const [createError, setCreateError] = useState<string>('');
+  const [liveCountBySharedId, setLiveCountBySharedId] = useState<
+    Record<string, number>
+  >({});
   const [clockSettingsOpen, setClockSettingsOpen] = useState<boolean>(false);
   const [stageBounds, setStageBounds] = useState<ContainerBounds>({
     width: windowWidth,
@@ -186,7 +157,7 @@ export function RoomsScreen({
   });
 
   const isAlarmRinging = isAlarmFinished || secondsLeft === 0;
-  const isInterestView = selectedCategory === 'Interest';
+  const firebaseEnabled = isFirebaseConfigured();
 
   const handleStageLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -196,173 +167,468 @@ export function RoomsScreen({
     );
   };
 
-  const handleOpenCreateGroup = () => {
-    setNewGroupTitle('');
-    setSelectedPresetId(INTEREST_COVER_PRESETS[0].id);
-    setCreateError('');
-    setCreateModalVisible(true);
-  };
+  // Strictly personalize every section to the current user's profile
+  const userMajorClean = profile.jurusan.trim();
+  const userMajorNormalized = userMajorClean.toLowerCase();
+  const userMajorRoomId = userMajorClean ? getMajorRoomId(userMajorClean) : '';
 
-  const handleSubmitCreateGroup = () => {
-    const clean = newGroupTitle.trim();
-    if (!clean) {
-      setCreateError('Please enter a group name.');
-      return;
-    }
-    const chosenPreset =
-      INTEREST_COVER_PRESETS.find((p) => p.id === selectedPresetId) ??
-      INTEREST_COVER_PRESETS[0];
-    onCreateInterestRoom(clean, chosenPreset.uri);
-    setCreateModalVisible(false);
-    setNewGroupTitle('');
-    setCreateError('');
-  };
-
-  const filteredRooms = useMemo(() => {
-    const matching = rooms.filter((room) => room.category === selectedCategory);
-    return [...matching].sort((a, b) => Number(b.isJoined) - Number(a.isJoined));
-  }, [rooms, selectedCategory]);
-
-  const cardWidth = Math.max(
-    148,
-    Math.min(200, Math.floor((stageBounds.width - 46) / 2))
+  const generalOpenRoom = useMemo(
+    () =>
+      rooms.find(
+        (room) =>
+          room.id === GENERAL_ROOM_ID ||
+          (room.category === 'General' && !room.majorName)
+      ),
+    [rooms]
   );
+
+  const userMajorRoom = useMemo(() => {
+    if (!userMajorClean) return undefined;
+    return rooms.find(
+      (room) =>
+        room.id === userMajorRoomId ||
+        (Boolean(room.majorName) &&
+          (room.majorName ?? room.title).trim().toLowerCase() ===
+            userMajorNormalized)
+    );
+  }, [rooms, userMajorClean, userMajorNormalized, userMajorRoomId]);
+
+  const userCourseRooms = useMemo(() => {
+    if (profile.courses.length === 0) return [];
+    const result: StudyRoom[] = [];
+    const seen = new Set<string>();
+    for (const rawCourse of profile.courses) {
+      const clean = rawCourse.trim();
+      if (!clean) continue;
+      const expectedId = getCourseRoomId(clean);
+      const match = rooms.find(
+        (room) =>
+          room.category === 'Course' &&
+          (room.id === expectedId ||
+            room.title.trim().toLowerCase() === clean.toLowerCase())
+      );
+      if (match && !seen.has(match.id)) {
+        seen.add(match.id);
+        result.push(match);
+      }
+    }
+    return result;
+  }, [rooms, profile.courses]);
+
+  const userInterestRooms = useMemo(() => {
+    if (profile.interests.length === 0) return [];
+    const result: StudyRoom[] = [];
+    const seen = new Set<string>();
+    for (const rawInterest of profile.interests) {
+      const clean = rawInterest.trim();
+      if (!clean) continue;
+      const expectedId = getInterestRoomId(clean);
+      const match = rooms.find(
+        (room) =>
+          room.category === 'Interest' &&
+          (room.id === expectedId ||
+            room.title.trim().toLowerCase() === clean.toLowerCase())
+      );
+      if (match && !seen.has(match.id)) {
+        seen.add(match.id);
+        result.push(match);
+      }
+    }
+    return result;
+  }, [rooms, profile.interests]);
+
+  const visibleSharedRoomIdsKey = useMemo(() => {
+    const displayedRooms: StudyRoom[] = [
+      ...(generalOpenRoom ? [generalOpenRoom] : []),
+      ...(userMajorRoom ? [userMajorRoom] : []),
+      ...userCourseRooms,
+      ...userInterestRooms,
+    ];
+    return Array.from(new Set(displayedRooms.map((room) => getSharedRoomId(room))))
+      .sort()
+      .join('|');
+  }, [generalOpenRoom, userMajorRoom, userCourseRooms, userInterestRooms]);
+
+  // Subscribe in real time to Firebase RTDB active participant counts for all visible personalized rooms
+  useEffect(() => {
+    if (!isFocused || !visibleSharedRoomIdsKey) return;
+    const ids = visibleSharedRoomIdsKey.split('|').filter(Boolean);
+    const unsubscribe = subscribeToRoomParticipantCounts(ids, (counts) => {
+      setLiveCountBySharedId((prev) => ({ ...prev, ...counts }));
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [isFocused, visibleSharedRoomIdsKey]);
+
+  const getRoomLiveCount = (room: StudyRoom): number => {
+    const sharedId = getSharedRoomId(room);
+    const realCount = firebaseEnabled
+      ? liveCountBySharedId[sharedId] ?? 0
+      : room.activeStudents;
+    return getDisplayedParticipantCount(realCount);
+  };
+
+  const featuredCardWidth = Math.min(414, Math.max(280, stageBounds.width - 32));
+  const cardWidth = Math.max(
+    134,
+    Math.min(200, Math.floor((featuredCardWidth - 14) / 2))
+  );
+
+  const renderGridRoomCard = (item: StudyRoom) => {
+    const cover = getRoomCover(item);
+    const coverFailed = Boolean(failedCoverIds[item.id]);
+    const liveCount = getRoomLiveCount(item);
+    return (
+      <Pressable
+        key={item.id}
+        style={({ pressed }) => [
+          styles.roomCard,
+          { width: cardWidth },
+          pressed && styles.roomCardPressed,
+        ]}
+        onPress={() => onEnterLiveRoom(item.id)}
+        accessibilityRole="button"
+        accessibilityLabel={`Enter ${item.title}, ${liveCount} active`}
+      >
+        <View style={[styles.coverWrap, { backgroundColor: cover.fallbackBg }]}>
+          {!coverFailed ? (
+            <Image
+              source={{ uri: cover.uri }}
+              style={styles.coverImage}
+              resizeMode="cover"
+              onError={() =>
+                setFailedCoverIds((prev) => ({
+                  ...prev,
+                  [item.id]: true,
+                }))
+              }
+            />
+          ) : null}
+          <View
+            style={[
+              styles.liveCountBadge,
+              liveCount > 0 && styles.liveCountBadgeActive,
+            ]}
+          >
+            <View
+              style={[styles.liveDot, liveCount > 0 && styles.liveDotActive]}
+            />
+            <Text
+              style={[
+                styles.liveCountBadgeText,
+                liveCount > 0 && styles.liveCountBadgeTextActive,
+              ]}
+            >
+              {liveCount} live
+            </Text>
+          </View>
+        </View>
+        <View style={styles.roomCardBody}>
+          <Text style={styles.roomTitle} numberOfLines={2}>
+            {item.title}
+          </Text>
+          <Text
+            style={[
+              styles.roomLiveSubtitle,
+              liveCount > 0 && styles.roomLiveSubtitleActive,
+            ]}
+            numberOfLines={1}
+          >
+            {liveCount > 0
+              ? `${liveCount} ${liveCount === 1 ? 'person' : 'people'} studying`
+              : 'Open · Tap to join'}
+          </Text>
+        </View>
+      </Pressable>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.flex} onLayout={handleStageLayout}>
         <ScrollView
           style={styles.flex}
-          contentContainerStyle={[
-            styles.scrollContent,
-            isInterestView && styles.scrollContentWithFab,
-          ]}
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {/* Centered Studyble Header (no student member card, no points label) */}
+          {/* Centered Studyble Header */}
           <View style={styles.headerBlock}>
-            <Text style={styles.brandEyebrow}>CO-WORKING STUDY SPACE</Text>
+            <Text style={styles.brandEyebrow}>PERSONALIZED LIVE STUDY ROOMS</Text>
             <Text style={styles.headerTitle}>Studyble</Text>
           </View>
 
-          {/* Centered Category Filter Chips */}
-          <View style={styles.filterContainer}>
-            {CATEGORIES.map((category) => {
-              const active = selectedCategory === category;
-              return (
-                <Pressable
-                  key={category}
-                  style={[styles.chip, active && styles.chipActive]}
-                  onPress={() => setSelectedCategory(category)}
-                >
-                  <Text
-                    style={[styles.chipText, active && styles.chipTextActive]}
-                  >
-                    {category}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {/* Centered Study Room Grid (Cover Image + Centered Subject Title) */}
-          {filteredRooms.length > 0 ? (
-            <View style={styles.roomsGrid}>
-              {filteredRooms.map((item) => {
-                const cover = getRoomCover(item);
-                const coverFailed = Boolean(failedCoverIds[item.id]);
-                return (
-                  <Pressable
-                    key={item.id}
-                    style={({ pressed }) => [
-                      styles.roomCard,
-                      { width: cardWidth },
-                      pressed && styles.roomCardPressed,
-                    ]}
-                    onPress={() => onEnterLiveRoom(item.id)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Enter ${item.title}`}
-                  >
-                    <View
-                      style={[
-                        styles.coverWrap,
-                        { backgroundColor: cover.fallbackBg },
+          <View style={styles.sectionsContainer}>
+            {/* 1. GENERAL ROOM (Always visible to everyone) */}
+            {generalOpenRoom ? (
+              <View style={styles.sectionBlock}>
+                <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+                  <Text style={styles.sectionEyebrow}>OPEN STUDY ROOM</Text>
+                </View>
+                {(() => {
+                  const cover = getRoomCover(generalOpenRoom);
+                  const coverFailed = Boolean(failedCoverIds[generalOpenRoom.id]);
+                  const liveCount = getRoomLiveCount(generalOpenRoom);
+                  return (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.featuredCard,
+                        { width: featuredCardWidth },
+                        pressed && styles.roomCardPressed,
                       ]}
+                      onPress={() => onEnterLiveRoom(generalOpenRoom.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Enter ${generalOpenRoom.title}, ${liveCount} active`}
                     >
-                      {!coverFailed ? (
-                        <Image
-                          source={{ uri: cover.uri }}
-                          style={styles.coverImage}
-                          resizeMode="cover"
-                          onError={() =>
-                            setFailedCoverIds((prev) => ({
-                              ...prev,
-                              [item.id]: true,
-                            }))
-                          }
-                        />
-                      ) : null}
-                    </View>
-                    <View style={styles.roomCardBody}>
-                      <Text style={styles.roomTitle} numberOfLines={2}>
-                        {item.title}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ) : isInterestView ? (
-            <View style={styles.emptyWrap}>
-              <EmptyStateBox
-                title="No interest rooms selected"
-                subtitle="Add interests in Profile → Manage Profile, or tap Create Group below to start a new Interest room."
-                actionLabel="Create Group"
-                onAction={handleOpenCreateGroup}
-              />
-            </View>
-          ) : selectedCategory === 'Course' ? (
-            <View style={styles.emptyWrap}>
-              <EmptyStateBox
-                title="No courses selected"
-                subtitle="Add your courses in Profile → Manage Profile to see matching live Course study rooms here."
-                actionLabel="Show General Rooms"
-                onAction={() => setSelectedCategory('General')}
-              />
-            </View>
-          ) : (
-            <View style={styles.emptyWrap}>
-              <EmptyStateBox
-                title={`No live rooms in ${selectedCategory}`}
-                subtitle="There are no active study tables in this category right now. Switch to General to join another session."
-                actionLabel={
-                  selectedCategory !== 'General' ? 'Show General Rooms' : undefined
-                }
-                onAction={
-                  selectedCategory !== 'General'
-                    ? () => setSelectedCategory('General')
-                    : undefined
-                }
-              />
-            </View>
-          )}
-        </ScrollView>
+                      <View
+                        style={[
+                          styles.featuredCoverWrap,
+                          { backgroundColor: cover.fallbackBg },
+                        ]}
+                      >
+                        {!coverFailed ? (
+                          <Image
+                            source={{ uri: cover.uri }}
+                            style={styles.coverImage}
+                            resizeMode="cover"
+                            onError={() =>
+                              setFailedCoverIds((prev) => ({
+                                ...prev,
+                                [generalOpenRoom.id]: true,
+                              }))
+                            }
+                          />
+                        ) : null}
+                        <View
+                          style={[
+                            styles.liveCountBadge,
+                            liveCount > 0 && styles.liveCountBadgeActive,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.liveDot,
+                              liveCount > 0 && styles.liveDotActive,
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.liveCountBadgeText,
+                              liveCount > 0 && styles.liveCountBadgeTextActive,
+                            ]}
+                          >
+                            {liveCount === 1
+                              ? '1 studying'
+                              : `${liveCount} studying`}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.featuredCardBody}>
+                        <View style={styles.featuredCardTextWrap}>
+                          <Text style={styles.featuredCardTitle} numberOfLines={1}>
+                            {generalOpenRoom.title}
+                          </Text>
+                          <Text
+                            style={styles.featuredCardSubtitle}
+                            numberOfLines={1}
+                          >
+                            Open to everyone · Join live co-studying
+                          </Text>
+                        </View>
+                        <View style={styles.enterPill}>
+                          <Text style={styles.enterPillText}>Join →</Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })()}
+              </View>
+            ) : null}
 
-        {/* Floating Create Group Pill Button (Interest View Only) */}
-        {isInterestView ? (
-          <Pressable
-            style={({ pressed }) => [
-              styles.createGroupFab,
-              pressed && styles.createGroupFabPressed,
-            ]}
-            onPress={handleOpenCreateGroup}
-            accessibilityRole="button"
-            accessibilityLabel="Create Group"
-          >
-            <Text style={styles.createGroupFabIcon}>👥</Text>
-            <Text style={styles.createGroupFabText}>Create Group</Text>
-          </Pressable>
-        ) : null}
+            {/* 2. MY MAJOR ROOM (Strictly filtered to user's selected Major) */}
+            <View style={styles.sectionBlock}>
+              <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+                <Text style={styles.sectionEyebrow}>YOUR MAJOR ROOM</Text>
+              </View>
+
+              {userMajorRoom ? (
+                (() => {
+                  const cover = getRoomCover(userMajorRoom);
+                  const coverFailed = Boolean(failedCoverIds[userMajorRoom.id]);
+                  const liveCount = getRoomLiveCount(userMajorRoom);
+                  return (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.featuredCard,
+                        styles.majorFeaturedCard,
+                        { width: featuredCardWidth },
+                        pressed && styles.roomCardPressed,
+                      ]}
+                      onPress={() => onEnterLiveRoom(userMajorRoom.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Enter ${userMajorRoom.title} Major Room, ${liveCount} active`}
+                    >
+                      <View
+                        style={[
+                          styles.featuredCoverWrap,
+                          { backgroundColor: cover.fallbackBg },
+                        ]}
+                      >
+                        {!coverFailed ? (
+                          <Image
+                            source={{ uri: cover.uri }}
+                            style={styles.coverImage}
+                            resizeMode="cover"
+                            onError={() =>
+                              setFailedCoverIds((prev) => ({
+                                ...prev,
+                                [userMajorRoom.id]: true,
+                              }))
+                            }
+                          />
+                        ) : null}
+                        <View style={styles.myMajorBadge}>
+                          <Text style={styles.myMajorBadgeText}>My Major</Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.liveCountBadge,
+                            liveCount > 0 && styles.liveCountBadgeActive,
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.liveDot,
+                              liveCount > 0 && styles.liveDotActive,
+                            ]}
+                          />
+                          <Text
+                            style={[
+                              styles.liveCountBadgeText,
+                              liveCount > 0 && styles.liveCountBadgeTextActive,
+                            ]}
+                          >
+                            {liveCount === 1
+                              ? '1 studying'
+                              : `${liveCount} studying`}
+                          </Text>
+                        </View>
+                      </View>
+                      <View style={styles.featuredCardBody}>
+                        <View style={styles.featuredCardTextWrap}>
+                          <Text style={styles.featuredCardTitle} numberOfLines={2}>
+                            {userMajorRoom.title}
+                          </Text>
+                          <Text
+                            style={styles.featuredCardSubtitle}
+                            numberOfLines={1}
+                          >
+                            Study live with peers in your major
+                          </Text>
+                        </View>
+                        <View style={styles.enterPill}>
+                          <Text style={styles.enterPillText}>Join →</Text>
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })()
+              ) : (
+                <View
+                  style={[styles.promptCard, { width: featuredCardWidth }]}
+                >
+                  <Text style={styles.promptTitle}>No Major Selected Yet</Text>
+                  <Text style={styles.promptText}>
+                    Pick your major in Profile to unlock your dedicated live
+                    Major room.
+                  </Text>
+                  {onOpenManageProfile ? (
+                    <Pressable
+                      style={styles.promptActionBtn}
+                      onPress={onOpenManageProfile}
+                      accessibilityRole="button"
+                      accessibilityLabel="Select major in profile"
+                    >
+                      <Text style={styles.promptActionText}>
+                        Add Major in Profile →
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )}
+            </View>
+
+            {/* 3. MY COURSES ROOMS (Strictly filtered to user's enrolled Courses) */}
+            <View style={styles.sectionBlock}>
+              <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+                <Text style={styles.sectionEyebrow}>MY COURSES</Text>
+              </View>
+
+              {userCourseRooms.length > 0 ? (
+                <View style={[styles.roomsGrid, { width: featuredCardWidth }]}>
+                  {userCourseRooms.map(renderGridRoomCard)}
+                </View>
+              ) : (
+                <View
+                  style={[styles.promptCard, { width: featuredCardWidth }]}
+                >
+                  <Text style={styles.promptTitle}>No Courses Added Yet</Text>
+                  <Text style={styles.promptText}>
+                    Add your courses in Manage Profile to automatically meet
+                    peers studying the exact same classes.
+                  </Text>
+                  {onOpenManageProfile ? (
+                    <Pressable
+                      style={styles.promptActionBtn}
+                      onPress={onOpenManageProfile}
+                      accessibilityRole="button"
+                      accessibilityLabel="Add courses in profile"
+                    >
+                      <Text style={styles.promptActionText}>
+                        Manage Courses in Profile →
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )}
+            </View>
+
+            {/* 4. MY INTERESTS ROOMS (Strictly filtered to user's selected Interests) */}
+            <View style={styles.sectionBlock}>
+              <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+                <Text style={styles.sectionEyebrow}>MY INTERESTS</Text>
+              </View>
+
+              {userInterestRooms.length > 0 ? (
+                <View style={[styles.roomsGrid, { width: featuredCardWidth }]}>
+                  {userInterestRooms.map(renderGridRoomCard)}
+                </View>
+              ) : (
+                <View
+                  style={[styles.promptCard, { width: featuredCardWidth }]}
+                >
+                  <Text style={styles.promptTitle}>No Interests Added Yet</Text>
+                  <Text style={styles.promptText}>
+                    Add your interests in Manage Profile to study with
+                    like-minded peers.
+                  </Text>
+                  {onOpenManageProfile ? (
+                    <Pressable
+                      style={styles.promptActionBtn}
+                      onPress={onOpenManageProfile}
+                      accessibilityRole="button"
+                      accessibilityLabel="Add interests in profile"
+                    >
+                      <Text style={styles.promptActionText}>
+                        Manage Interests in Profile →
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )}
+            </View>
+          </View>
+        </ScrollView>
 
         {/* Draggable Transparent Pomodoro Alarm Clock Mascot (1x Tap: Open Settings) */}
         <DraggablePomodoroClock
@@ -376,90 +642,6 @@ export function RoomsScreen({
         />
       </View>
 
-      {/* Create Interest Group Modal */}
-      <Modal
-        visible={createModalVisible}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCreateModalVisible(false)}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalBackdrop}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-          <View style={styles.modalCard}>
-            <Text style={styles.modalEyebrow}>NEW INTEREST GROUP</Text>
-            <Text style={styles.modalTitle}>Create Study Group</Text>
-
-            <Text style={styles.modalLabel}>Group Name</Text>
-            <TextInput
-              style={styles.modalInput}
-              value={newGroupTitle}
-              onChangeText={(text) => {
-                setNewGroupTitle(text);
-                if (createError) setCreateError('');
-              }}
-              placeholder="e.g. Photography, Book Club, Coding..."
-              placeholderTextColor={COLORS.textMuted}
-              maxLength={32}
-              autoFocus
-              returnKeyType="done"
-              onSubmitEditing={handleSubmitCreateGroup}
-            />
-            {createError ? (
-              <Text style={styles.modalError}>{createError}</Text>
-            ) : null}
-
-            <Text style={styles.modalLabel}>Cover Style</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.presetRow}
-            >
-              {INTEREST_COVER_PRESETS.map((preset) => {
-                const active = selectedPresetId === preset.id;
-                return (
-                  <Pressable
-                    key={preset.id}
-                    style={[
-                      styles.presetTile,
-                      { backgroundColor: preset.fallbackBg },
-                      active && styles.presetTileActive,
-                    ]}
-                    onPress={() => setSelectedPresetId(preset.id)}
-                  >
-                    <Image
-                      source={{ uri: preset.uri }}
-                      style={StyleSheet.absoluteFill}
-                      resizeMode="cover"
-                    />
-                    <View style={styles.presetScrim}>
-                      <Text style={styles.presetLabel} numberOfLines={1}>
-                        {preset.label}
-                      </Text>
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            <View style={styles.modalActions}>
-              <Pressable
-                style={styles.modalCancelBtn}
-                onPress={() => setCreateModalVisible(false)}
-              >
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={styles.modalCreateBtn}
-                onPress={handleSubmitCreateGroup}
-              >
-                <Text style={styles.modalCreateText}>Create Group</Text>
-              </Pressable>
-            </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
       <PomodoroDurationModal
         visible={clockSettingsOpen}
         focusMinutes={focusMinutes}
@@ -487,17 +669,14 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     alignItems: 'center',
     paddingTop: 18,
-    paddingBottom: 32,
-  },
-  scrollContentWithFab: {
-    paddingBottom: 92,
+    paddingBottom: 120,
   },
   headerBlock: {
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
-    marginBottom: 16,
+    marginBottom: 18,
     gap: 2,
   },
   brandEyebrow: {
@@ -521,48 +700,88 @@ const styles = StyleSheet.create({
     color: COLORS.maroon,
     textAlign: 'center',
   },
-  filterContainer: {
+  sectionsContainer: {
     width: '100%',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    marginBottom: 18,
+    gap: 22,
   },
-  chip: {
+  sectionBlock: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    paddingHorizontal: 2,
+  },
+  sectionEyebrow: {
+    fontSize: 11,
+    fontFamily: FONTS.extraBold,
+    letterSpacing: 0.9,
+    color: COLORS.maroon,
+  },
+  featuredCard: {
+    borderRadius: 20,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.maroon,
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
+  },
+  majorFeaturedCard: {
+    borderColor: COLORS.babyPinkBorder,
+  },
+  featuredCoverWrap: {
+    width: '100%',
+    height: 112,
+  },
+  featuredCardBody: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  featuredCardTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  featuredCardTitle: {
+    fontSize: 16,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.maroon,
+  },
+  featuredCardSubtitle: {
+    fontSize: 11.5,
+    fontFamily: FONTS.medium,
+    color: COLORS.textMuted,
+  },
+  enterPill: {
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
+    borderRadius: 999,
     paddingHorizontal: 14,
     paddingVertical: 7,
-    borderRadius: 20,
-    backgroundColor: COLORS.babyPinkSoft,
-    borderWidth: 1,
-    borderColor: COLORS.babyPinkBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  chipActive: {
-    backgroundColor: COLORS.butterYellow,
-    borderColor: COLORS.butterYellowBorder,
-  },
-  chipText: {
+  enterPillText: {
     fontSize: 12,
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
-    textAlign: 'center',
-  },
-  chipTextActive: {
+    fontFamily: FONTS.extraBold,
     color: COLORS.maroon,
   },
   roomsGrid: {
-    width: '100%',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 16,
-    marginBottom: 20,
+    justifyContent: 'space-between',
+    alignItems: 'stretch',
+    rowGap: 14,
   },
   roomCard: {
     borderRadius: 18,
@@ -582,177 +801,120 @@ const styles = StyleSheet.create({
   },
   coverWrap: {
     width: '100%',
-    height: 122,
+    height: 104,
   },
   coverImage: {
     width: '100%',
     height: '100%',
   },
+  liveCountBadge: {
+    position: 'absolute',
+    right: 8,
+    top: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(20, 24, 34, 0.72)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+  },
+  liveCountBadgeActive: {
+    backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#CBD5E1',
+  },
+  liveDotActive: {
+    backgroundColor: COLORS.maroon,
+  },
+  liveCountBadgeText: {
+    fontSize: 10,
+    fontFamily: FONTS.bold,
+    color: '#FFFFFF',
+  },
+  liveCountBadgeTextActive: {
+    color: COLORS.maroon,
+  },
+  myMajorBadge: {
+    position: 'absolute',
+    left: 8,
+    top: 8,
+    backgroundColor: COLORS.maroon,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3.5,
+  },
+  myMajorBadgeText: {
+    fontSize: 9.5,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.butterYellow,
+  },
   roomCardBody: {
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    minHeight: 62,
+    paddingHorizontal: 10,
+    paddingVertical: 11,
+    minHeight: 64,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 3,
   },
   roomTitle: {
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontFamily: FONTS.extraBold,
     color: COLORS.navy,
-    lineHeight: 20,
+    lineHeight: 18,
     textAlign: 'center',
   },
-  emptyWrap: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    marginBottom: 18,
+  roomLiveSubtitle: {
+    fontSize: 10.5,
+    fontFamily: FONTS.medium,
+    color: COLORS.textMuted,
+    textAlign: 'center',
   },
-  createGroupFab: {
-    position: 'absolute',
-    right: 16,
-    bottom: 18,
-    flexDirection: 'row',
+  roomLiveSubtitleActive: {
+    fontFamily: FONTS.bold,
+    color: COLORS.maroon,
+  },
+  promptCard: {
+    borderRadius: 18,
+    backgroundColor: COLORS.babyPinkSoft,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
     alignItems: 'center',
-    gap: 7,
+    gap: 6,
+  },
+  promptTitle: {
+    fontSize: 14,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.maroon,
+    textAlign: 'center',
+  },
+  promptText: {
+    fontSize: 11.5,
+    fontFamily: FONTS.medium,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  promptActionBtn: {
     backgroundColor: COLORS.butterYellow,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.22,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 6,
-  },
-  createGroupFabPressed: {
-    opacity: 0.9,
-    transform: [{ scale: 0.97 }],
-  },
-  createGroupFabIcon: {
-    fontSize: 15,
-    fontFamily: FONTS.regular,
-  },
-  createGroupFabText: {
-    fontSize: 14,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: 18,
-    gap: 10,
-  },
-  modalEyebrow: {
-    fontSize: 10,
-    fontFamily: FONTS.extraBold,
-    letterSpacing: 0.9,
-    color: COLORS.sage,
-    textAlign: 'center',
-  },
-  modalTitle: {
-    fontSize: 19,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-    textAlign: 'center',
-  },
-  modalLabel: {
-    fontSize: 12,
-    fontFamily: FONTS.bold,
-    color: COLORS.navy,
-    textAlign: 'center',
-  },
-  modalInput: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    fontFamily: FONTS.regular,
-    color: COLORS.navy,
-    textAlign: 'center',
-  },
-  modalError: {
-    fontSize: 12,
-    fontFamily: FONTS.semiBold,
-    color: COLORS.danger,
-    textAlign: 'center',
-  },
-  presetRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 2,
-  },
-  presetTile: {
-    width: 86,
-    height: 64,
-    borderRadius: 12,
-    overflow: 'hidden',
-    justifyContent: 'flex-end',
-    borderWidth: 2,
-    borderColor: 'transparent',
-  },
-  presetTileActive: {
-    borderColor: COLORS.butterYellow,
-    borderWidth: 2.5,
-  },
-  presetScrim: {
-    backgroundColor: 'rgba(15, 23, 42, 0.48)',
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-    alignItems: 'center',
-  },
-  presetLabel: {
-    fontSize: 10,
-    fontFamily: FONTS.extraBold,
-    color: '#FFFFFF',
-    textAlign: 'center',
-  },
-  modalActions: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 10,
-    marginTop: 6,
-  },
-  modalCancelBtn: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.border,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
+    paddingVertical: 7,
+    marginTop: 2,
   },
-  modalCancelText: {
-    fontSize: 13,
-    fontFamily: FONTS.bold,
-    color: COLORS.navy,
-  },
-  modalCreateBtn: {
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  modalCreateText: {
-    fontSize: 13,
+  promptActionText: {
+    fontSize: 11.5,
     fontFamily: FONTS.extraBold,
-    color: COLORS.accentText,
+    color: COLORS.maroon,
   },
 });

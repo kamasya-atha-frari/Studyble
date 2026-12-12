@@ -409,8 +409,8 @@ export function OnboardingFlowScreen({
             <Text style={styles.stepPill}>STEP 1 OF 3</Text>
             <Text style={styles.pageTitle}>Choose Your Major</Text>
             <Text style={styles.pageSubtitle}>
-              Hi {username.trim()}! Pick your major so we can prepare your live
-              study room and suggest matching courses
+              Hi {username.trim()}! Pick your major to highlight your Major live
+              room inside General and get matching course suggestions
             </Text>
           </View>
 

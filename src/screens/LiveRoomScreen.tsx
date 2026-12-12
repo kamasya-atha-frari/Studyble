@@ -1,15 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Alert,
+  AppState,
   FlatList,
   KeyboardAvoidingView,
   LayoutChangeEvent,
   Modal,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   Platform,
   Pressable,
   SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -28,13 +27,32 @@ import { PomodoroDurationModal } from '../components/PomodoroDurationModal';
 import { PrivateChatModal } from '../components/PrivateChatModal';
 import { SectionCard } from '../components/SectionCard';
 import { StudyParticipantCard } from '../components/StudyParticipantCard';
+import { isFirebaseConfigured } from '../services/firebaseConfig';
 import {
+  LiveKitConnectionState,
+  LiveKitVideoSession,
+  LiveRoomVideoTracksMap,
+  connectLiveKitVideoRoom,
+  isLiveKitConfigured,
+  isWebRTCRuntimeAvailable,
+} from '../services/liveKitVideo';
+import {
+  LivePresencePayload,
+  LiveRoomPresenceSession,
+  PresenceConnectionState,
+  TimerPresenceStatus,
+  getSharedRoomId,
+  joinLiveRoomPresence,
+} from '../services/liveRoomPresence';
+import {
+  GENERAL_ROOM_ID,
   STUDY_COMPANION_BOTS,
   VERIFIED_VOTE_THRESHOLD,
 } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
 import {
   AmbientMixerState,
+  CameraPresenceMode,
   LiveMessageItem,
   LiveMessageKind,
   LiveVoteChoice,
@@ -43,6 +61,10 @@ import {
   StudyProfileState,
   StudyRoom,
 } from '../types/studyble';
+import {
+  getAmbientBotCountForRealUsers,
+  getAmbientStudyBotsForRoom,
+} from '../utils/ambientBots';
 import {
   VerificationResult,
   getPeerCooldownRemainingMs,
@@ -53,6 +75,7 @@ import {
 interface LiveRoomScreenProps {
   room: StudyRoom | undefined;
   profile: StudyProfileState;
+  deviceUserId: string;
   onLeaveRoom: (roomId: string) => void;
   onSendLiveMessage: (roomId: string, text: string) => void;
   onToggleLiveVote: (roomId: string, messageId: string) => void;
@@ -78,12 +101,10 @@ interface LiveRoomScreenProps {
 type LiveViewTab = 'grid' | 'live';
 type CameraMode = 'face' | 'desk';
 
-const GRID_COLUMNS = 4;
-const PARTICIPANTS_PER_PAGE = 16;
-
 export function LiveRoomScreen({
   room,
   profile,
+  deviceUserId,
   onLeaveRoom,
   onSendLiveMessage,
   onToggleLiveVote,
@@ -110,7 +131,8 @@ export function LiveRoomScreen({
   const navigation = useNavigation();
 
   const audioEngineRef = useRef<AmbientAudioEngine | null>(null);
-  const pagerRef = useRef<FlatList<StudyParticipant[]> | null>(null);
+  const presenceSessionRef = useRef<LiveRoomPresenceSession | null>(null);
+  const liveKitSessionRef = useRef<LiveKitVideoSession | null>(null);
   const ambientMixerRef = useRef<AmbientMixerState>(profile.ambientMixer);
   useEffect(() => {
     ambientMixerRef.current = profile.ambientMixer;
@@ -119,7 +141,23 @@ export function LiveRoomScreen({
   const [activeView, setActiveView] = useState<LiveViewTab>('grid');
   const [emptyRoomDemo, setEmptyRoomDemo] = useState<boolean>(false);
   const [isSeated, setIsSeated] = useState<boolean>(true);
-  const [currentPage, setCurrentPage] = useState<number>(0);
+  const [isAppActive, setIsAppActive] = useState<boolean>(
+    AppState.currentState === 'active'
+  );
+  const [liveParticipants, setLiveParticipants] = useState<StudyParticipant[]>(
+    []
+  );
+  const [presenceState, setPresenceState] = useState<PresenceConnectionState>(
+    isFirebaseConfigured() ? 'connecting' : 'unconfigured'
+  );
+  const [presenceError, setPresenceError] = useState<string>('');
+  const [videoTracksByUserId, setVideoTracksByUserId] =
+    useState<LiveRoomVideoTracksMap>({});
+  const [liveKitState, setLiveKitState] = useState<LiveKitConnectionState>(
+    isLiveKitConfigured() ? 'connecting' : 'unconfigured'
+  );
+  const [liveKitError, setLiveKitError] = useState<string>('');
+  const [deskFacing, setDeskFacing] = useState<'front' | 'back'>('back');
   const [activeChatPeer, setActiveChatPeer] = useState<StudyParticipant | null>(
     null
   );
@@ -166,13 +204,27 @@ export function LiveRoomScreen({
     }
   }, [isBreakOverlayActive]);
 
-  // Immediately dispose audio and force camera OFF on navigation blur or back-swipe removal
+  // Track foreground/background transitions so active presence cleans up when app closes/backgrounds
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      setIsAppActive(nextState === 'active');
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Immediately dispose audio, leave presence, disconnect LiveKit video, and force camera OFF on navigation blur or back-swipe removal
   useEffect(() => {
     const cleanupRoomMedia = () => {
       audioEngineRef.current?.dispose();
       audioEngineRef.current = null;
+      void presenceSessionRef.current?.leave();
+      presenceSessionRef.current = null;
+      void liveKitSessionRef.current?.disconnect();
+      liveKitSessionRef.current = null;
+      setVideoTracksByUserId({});
       setCameraConfirmed(false);
       setPendingCameraMode(null);
+      setDeskFacing('back');
       onChangeStudyMode('avatar');
     };
     const unsubBlur = navigation.addListener('blur', cleanupRoomMedia);
@@ -252,7 +304,6 @@ export function LiveRoomScreen({
   useEffect(() => {
     setEmptyRoomDemo(false);
     setIsSeated(true);
-    setCurrentPage(0);
     setActiveView('grid');
     setMixerExpanded(false);
     setClockSettingsOpen(false);
@@ -260,6 +311,11 @@ export function LiveRoomScreen({
     setIsAnsweringLiveQ(false);
     setLiveAnswerDraft('');
     setLiveAnswerError('');
+    setLiveParticipants([]);
+    setPresenceError('');
+    setVideoTracksByUserId({});
+    setLiveKitError('');
+    setDeskFacing('back');
   }, [room?.id]);
 
   // Reset answer composer whenever the active live question is cleared or changes
@@ -302,17 +358,153 @@ export function LiveRoomScreen({
   const isCameraOn =
     cameraConfirmed &&
     (profile.studyMode === 'face' || profile.studyMode === 'desk');
+  const cameraMode: CameraPresenceMode = isCameraOn
+    ? profile.studyMode === 'desk'
+      ? 'desk'
+      : 'front'
+    : 'off';
+  const timerStatus: TimerPresenceStatus = isOnBreak
+    ? 'break'
+    : isRunning
+    ? 'focusing'
+    : isAlarmFinished
+    ? 'idle'
+    : 'paused';
 
   const progression = useMemo(
     () => getProgressionInfo(profile.points),
     [profile.points]
   );
 
+  const sharedRoomId = useMemo(
+    () => (room ? getSharedRoomId(room) : GENERAL_ROOM_ID),
+    [room]
+  );
+
+  const currentPresencePayload = useMemo<LivePresencePayload>(
+    () => ({
+      userId: deviceUserId,
+      name: profile.studentName,
+      major: profile.jurusan,
+      avatarEmoji: '🧑‍💻',
+      studyMode: profile.studyMode,
+      isCameraOn,
+      cameraMode,
+      level: progression.level,
+      points: profile.points,
+      weeklyHelpfulCount: 0,
+      specialistBadge: profile.specialistBadges[0],
+      currentGoal: profile.goal,
+      privateChatEnabled: profile.privateChatEnabled,
+      privateChatMotif: profile.privateChatMotif,
+      timerStatus,
+      focusMinutes,
+    }),
+    [
+      deviceUserId,
+      profile,
+      isCameraOn,
+      cameraMode,
+      progression.level,
+      timerStatus,
+      focusMinutes,
+    ]
+  );
+
+  const latestPresencePayloadRef = useRef<LivePresencePayload>(
+    currentPresencePayload
+  );
+  latestPresencePayloadRef.current = currentPresencePayload;
+
+  // Real-time presence lifecycle: join shared room on enter, clean up on leave/blur/background/unmount
+  useEffect(() => {
+    if (!room || !isFocused || !isAppActive || !deviceUserId) {
+      return;
+    }
+
+    const session = joinLiveRoomPresence({
+      roomId: sharedRoomId,
+      initialPayload: latestPresencePayloadRef.current,
+      onParticipantsChange: (participants) => {
+        setLiveParticipants(participants);
+      },
+      onConnectionStateChange: (nextState, errMsg) => {
+        setPresenceState(nextState);
+        setPresenceError(errMsg ?? '');
+      },
+    });
+
+    presenceSessionRef.current = session;
+
+    return () => {
+      if (presenceSessionRef.current === session) {
+        presenceSessionRef.current = null;
+      }
+      void session.leave();
+    };
+  }, [room?.id, sharedRoomId, isFocused, isAppActive, deviceUserId]);
+
+  // Push live updates (study mode, camera state, goal, timer status, username, level) to Firebase presence while active
+  useEffect(() => {
+    if (!presenceSessionRef.current) return;
+    void presenceSessionRef.current.updatePresence(currentPresencePayload);
+  }, [currentPresencePayload]);
+
+  // Real-time LiveKit WebRTC room lifecycle (camera stays OFF by default until user confirms)
+  // Uses the exact same `roomName: sharedRoomId` and `identity: deviceUserId` as Firebase RTDB.
+  useEffect(() => {
+    if (!room || !isFocused || !isAppActive || !deviceUserId) {
+      return;
+    }
+
+    const lkSession = connectLiveKitVideoRoom({
+      roomName: sharedRoomId,
+      identity: deviceUserId,
+      name: latestPresencePayloadRef.current.name,
+      onTracksChange: (tracks) => {
+        setVideoTracksByUserId(tracks);
+      },
+      onConnectionStateChange: (nextState, errMsg) => {
+        setLiveKitState(nextState);
+        setLiveKitError(errMsg ?? '');
+        if (nextState === 'error' && errMsg) {
+          console.error('[LiveRoomScreen] LiveKit error:', errMsg);
+          if (Platform.OS !== 'web') {
+            Alert.alert('Live Video Error', errMsg);
+          }
+        }
+      },
+    });
+
+    liveKitSessionRef.current = lkSession;
+
+    return () => {
+      if (liveKitSessionRef.current === lkSession) {
+        liveKitSessionRef.current = null;
+      }
+      void lkSession.disconnect();
+      setVideoTracksByUserId({});
+    };
+  }, [room?.id, sharedRoomId, isFocused, isAppActive, deviceUserId]);
+
+  // Sync confirmed Front / Desk / Off camera state & Desk lens facing to LiveKit WebRTC
+  useEffect(() => {
+    if (!liveKitSessionRef.current) return;
+    void liveKitSessionRef.current.setCameraState(cameraMode, deskFacing);
+  }, [cameraMode, deskFacing]);
+
+  const handleFlipDeskCamera = () => {
+    setDeskFacing((prev) => (prev === 'back' ? 'front' : 'back'));
+  };
+
   const currentUserParticipant = useMemo<StudyParticipant>(
     () => ({
-      id: 'current-user',
+      id: deviceUserId,
       name: profile.studentName,
+      major: profile.jurusan,
       studyMode: profile.studyMode,
+      isCameraOn,
+      cameraMode,
       level: progression.level,
       points: profile.points,
       weeklyHelpfulCount: 0,
@@ -323,15 +515,15 @@ export function LiveRoomScreen({
       avatarEmoji: '🧑‍💻',
       isCurrentUser: true,
     }),
-    [profile, progression.level]
+    [deviceUserId, profile, isCameraOn, cameraMode, progression.level]
   );
+
+  const firebaseEnabled = isFirebaseConfigured();
+  const useLiveKitVideo = isLiveKitConfigured() && isWebRTCRuntimeAvailable();
 
   const { displayedParticipants, topContributorIds, showingCompanionBots } =
     useMemo(() => {
-      const rawPeers = emptyRoomDemo ? [] : room?.participants ?? [];
-      const noPeersActive = rawPeers.length === 0;
-
-      if (noPeersActive) {
+      if (emptyRoomDemo) {
         const botsWithOptionalUser = isSeated
           ? [currentUserParticipant, ...STUDY_COMPANION_BOTS]
           : STUDY_COMPANION_BOTS;
@@ -342,46 +534,69 @@ export function LiveRoomScreen({
         };
       }
 
-      const sortedPeers = sortParticipantsByWeeklyContribution(rawPeers);
-      const topIds = new Set(
-        sortedPeers
-          .filter((peer) => peer.weeklyHelpfulCount > 0)
-          .slice(0, 2)
-          .map((peer) => peer.id)
-      );
+      // Compute real active participants from Firebase RTDB (or local fallback if unconfigured)
+      let realParticipants: StudyParticipant[];
+      let topIds: Set<string>;
 
-      // Keep top weekly contributor at slot #1, seat user right near the top when seated
-      const list = isSeated
-        ? [sortedPeers[0], currentUserParticipant, ...sortedPeers.slice(1)]
-        : sortedPeers;
+      if (firebaseEnabled) {
+        const remotePeers = sortParticipantsByWeeklyContribution(
+          liveParticipants.filter((peer) => peer.id !== deviceUserId)
+        );
+        topIds = new Set(
+          remotePeers
+            .filter((peer) => peer.weeklyHelpfulCount > 0)
+            .slice(0, 2)
+            .map((peer) => peer.id)
+        );
+        realParticipants = isSeated
+          ? [currentUserParticipant, ...remotePeers]
+          : remotePeers;
+      } else {
+        const sortedPeers = sortParticipantsByWeeklyContribution(
+          room?.participants ?? []
+        );
+        topIds = new Set(
+          sortedPeers
+            .filter((peer) => peer.weeklyHelpfulCount > 0)
+            .slice(0, 2)
+            .map((peer) => peer.id)
+        );
+        realParticipants = isSeated
+          ? [currentUserParticipant, ...sortedPeers]
+          : sortedPeers;
+      }
+
+      // Show 5 deterministic client-side ambient bots whenever realCount < 10;
+      // automatically hide all bots as soon as 10 or more real users are in the room.
+      // Bots are never written to Firebase RTDB.
+      const realCount = realParticipants.length;
+      const neededBots = getAmbientBotCountForRealUsers(realCount);
+      const ambientBots =
+        neededBots > 0 && room
+          ? getAmbientStudyBotsForRoom({
+              sharedRoomId,
+              roomTitle: room.title,
+              category: room.category,
+              majorName: room.majorName,
+              count: neededBots,
+            })
+          : [];
 
       return {
-        displayedParticipants: list,
+        displayedParticipants: [...realParticipants, ...ambientBots],
         topContributorIds: topIds,
         showingCompanionBots: false,
       };
-    }, [room?.participants, emptyRoomDemo, isSeated, currentUserParticipant]);
-
-  // Split participants into pages of 16 (4x4 per slide)
-  const participantPages = useMemo<StudyParticipant[][]>(() => {
-    if (displayedParticipants.length === 0) return [[]];
-    const pages: StudyParticipant[][] = [];
-    for (
-      let i = 0;
-      i < displayedParticipants.length;
-      i += PARTICIPANTS_PER_PAGE
-    ) {
-      pages.push(displayedParticipants.slice(i, i + PARTICIPANTS_PER_PAGE));
-    }
-    return pages;
-  }, [displayedParticipants]);
-
-  // Clamp currentPage when participant list shrinks (e.g., toggling Quiet Room Demo)
-  useEffect(() => {
-    if (currentPage >= participantPages.length) {
-      setCurrentPage(Math.max(0, participantPages.length - 1));
-    }
-  }, [currentPage, participantPages.length]);
+    }, [
+      emptyRoomDemo,
+      firebaseEnabled,
+      liveParticipants,
+      deviceUserId,
+      isSeated,
+      currentUserParticipant,
+      room,
+      sharedRoomId,
+    ]);
 
   // Keep all public live questions ordered newest-first
   const newestLiveMessages = useMemo<LiveMessageItem[]>(() => {
@@ -405,12 +620,23 @@ export function LiveRoomScreen({
   }
 
   const pageWidth = Math.min(Math.max(300, width - 16), 680);
+  const gridColumns = pageWidth >= 420 ? 4 : 3;
+  const gridGap = 6;
+  const gridCellWidth = Math.floor(
+    (pageWidth - gridGap * (gridColumns - 1)) / gridColumns
+  );
 
   const handleLeave = () => {
     audioEngineRef.current?.dispose();
     audioEngineRef.current = null;
+    void presenceSessionRef.current?.leave();
+    presenceSessionRef.current = null;
+    void liveKitSessionRef.current?.disconnect();
+    liveKitSessionRef.current = null;
+    setVideoTracksByUserId({});
     setCameraConfirmed(false);
     setPendingCameraMode(null);
+    setDeskFacing('back');
     onChangeStudyMode('avatar');
     onLeaveRoom(room.id);
   };
@@ -466,31 +692,15 @@ export function LiveRoomScreen({
     if (!pendingCameraMode) return;
     const targetMode = pendingCameraMode;
     setPendingCameraMode(null);
+    if (targetMode === 'desk') {
+      setDeskFacing('back');
+    }
     setCameraConfirmed(true);
     onChangeStudyMode(targetMode);
   };
 
   const handleCancelCameraPrompt = () => {
     setPendingCameraMode(null);
-  };
-
-  const handleGoToPage = (nextIndex: number) => {
-    const clamped = Math.max(
-      0,
-      Math.min(participantPages.length - 1, nextIndex)
-    );
-    setCurrentPage(clamped);
-    pagerRef.current?.scrollToIndex({ index: clamped, animated: true });
-  };
-
-  const handlePagerScrollEnd = (
-    event: NativeSyntheticEvent<NativeScrollEvent>
-  ) => {
-    const offsetX = event.nativeEvent.contentOffset.x;
-    const nextIndex = Math.round(offsetX / pageWidth);
-    if (nextIndex >= 0 && nextIndex < participantPages.length) {
-      setCurrentPage(nextIndex);
-    }
   };
 
   const handleSend = () => {
@@ -529,54 +739,75 @@ export function LiveRoomScreen({
   const isDeskActive = isCameraOn && profile.studyMode === 'desk';
   const isScreenSharing = profile.studyMode === 'screen';
 
-  const renderGridPage = (pageParticipants: StudyParticipant[]) => {
-    const rows: StudyParticipant[][] = [];
-    for (let i = 0; i < pageParticipants.length; i += GRID_COLUMNS) {
-      rows.push(pageParticipants.slice(i, i + GRID_COLUMNS));
-    }
+  // Diagnostic check: log whenever a Firebase remote peer reports isCameraOn=true
+  // so we can immediately verify whether their identity matches an active LiveKit track.
+  useEffect(() => {
+    if (!isFocused || liveParticipants.length === 0) return;
+    const remoteCameraPeers = liveParticipants.filter(
+      (p) => p.id !== deviceUserId && p.isCameraOn
+    );
+    if (remoteCameraPeers.length === 0) return;
+    const lkIdentities = Object.keys(videoTracksByUserId);
+    console.log(
+      `[LiveKit] Firebase vs LiveKit camera match room=${sharedRoomId}:`,
+      JSON.stringify({
+        localIdentity: deviceUserId,
+        firebasePeersWithCamOn: remoteCameraPeers.map((p) => ({
+          id: p.id,
+          name: p.name,
+          cameraMode: p.cameraMode,
+          hasDirectLiveKitTrack: Boolean(videoTracksByUserId[p.id]),
+        })),
+        activeLiveKitTrackIdentities: lkIdentities,
+      })
+    );
+  }, [isFocused, liveParticipants, videoTracksByUserId, deviceUserId, sharedRoomId]);
 
+  const resolveVideoTrackForParticipant = (participant: StudyParticipant) => {
+    // 1. Primary exact identity match (`participant.identity === Firebase userId`)
+    const direct = videoTracksByUserId[participant.id];
+    if (direct) return direct;
+
+    // 2. Fallback match by normalized display name (only for non-bot remote peers)
+    if (!participant.isCurrentUser && !participant.isBot) {
+      const targetName = participant.name.trim().toLowerCase();
+      if (targetName) {
+        for (const [identity, ref] of Object.entries(videoTracksByUserId)) {
+          if (identity === deviceUserId) continue;
+          const lkName = (ref.participant.name ?? '').trim().toLowerCase();
+          if (lkName && lkName === targetName) {
+            return ref;
+          }
+        }
+      }
+    }
+    return undefined;
+  };
+
+  const renderParticipantTile = ({ item }: { item: StudyParticipant }) => {
+    const cooldownMs = getPeerCooldownRemainingMs(
+      profile.privateChatCooldowns,
+      item.id
+    );
+    const matchedTrackRef = resolveVideoTrackForParticipant(item);
     return (
-      <ScrollView
-        style={{ width: pageWidth }}
-        contentContainerStyle={styles.gridPageContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {rows.map((rowItems, rowIndex) => {
-          const emptySlots = Math.max(0, GRID_COLUMNS - rowItems.length);
-          return (
-            <View key={`row-${rowIndex}`} style={styles.gridRow}>
-              {rowItems.map((item) => {
-                const cooldownMs = getPeerCooldownRemainingMs(
-                  profile.privateChatCooldowns,
-                  item.id
-                );
-                return (
-                  <View key={item.id} style={styles.gridCell}>
-                    <StudyParticipantCard
-                      participant={item}
-                      roomTitle={room.title}
-                      compact
-                      isScreenFocused={isFocused}
-                      isTopContributor={topContributorIds.has(item.id)}
-                      isOnCooldown={cooldownMs > 0}
-                      isCameraConfirmed={
-                        item.isCurrentUser ? cameraConfirmed : undefined
-                      }
-                      onAskPrivateChat={(peer) => setActiveChatPeer(peer)}
-                      onUpdateGoal={
-                        item.isCurrentUser ? onUpdateGoal : undefined
-                      }
-                    />
-                  </View>
-                );
-              })}
-              {Array.from({ length: emptySlots }).map((_, idx) => (
-                <View key={`spacer-${rowIndex}-${idx}`} style={styles.gridCell} />
-              ))}
-            </View>
-          );
-        })}
-      </ScrollView>
+      <View style={[styles.gridTileWrap, { width: gridCellWidth }]}>
+        <StudyParticipantCard
+          participant={item}
+          roomTitle={room.title}
+          compact
+          isScreenFocused={isFocused}
+          isTopContributor={topContributorIds.has(item.id)}
+          isOnCooldown={cooldownMs > 0}
+          isCameraConfirmed={item.isCurrentUser ? cameraConfirmed : undefined}
+          useLiveKitVideo={item.isCurrentUser ? useLiveKitVideo : undefined}
+          videoTrackRef={matchedTrackRef}
+          deskFacing={item.isCurrentUser ? deskFacing : undefined}
+          onFlipDeskCamera={item.isCurrentUser ? handleFlipDeskCamera : undefined}
+          onAskPrivateChat={(peer) => setActiveChatPeer(peer)}
+          onUpdateGoal={item.isCurrentUser ? onUpdateGoal : undefined}
+        />
+      </View>
     );
   };
 
@@ -720,7 +951,12 @@ export function LiveRoomScreen({
                 {room.title}
               </Text>
               <Text style={styles.roomSubMeta} numberOfLines={1}>
-                ● LIVE · {room.category}
+                ● LIVE ·{' '}
+                {room.majorName
+                  ? 'Major Room'
+                  : room.category === 'General'
+                  ? 'General Room'
+                  : `${room.category} Room`}
               </Text>
             </View>
 
@@ -770,83 +1006,64 @@ export function LiveRoomScreen({
                         Quiet Room Mode · Companion bots at the table
                       </Text>
                     </View>
+                  ) : presenceState === 'unconfigured' ? (
+                    <View style={[styles.syncBanner, { width: pageWidth }]}>
+                      <Text style={styles.syncBannerText}>
+                        Room #{sharedRoomId} · Add Firebase credentials in .env to sync devices in real time
+                      </Text>
+                    </View>
+                  ) : presenceState === 'error' ? (
+                    <View style={[styles.syncBanner, { width: pageWidth }]}>
+                      <Text style={styles.syncBannerText}>
+                        Realtime sync reconnecting… {presenceError}
+                      </Text>
+                    </View>
+                  ) : liveKitState === 'error' && liveKitError ? (
+                    <View style={[styles.syncBanner, { width: pageWidth }]}>
+                      <Text style={styles.syncBannerText}>
+                        Live video error: {liveKitError}
+                      </Text>
+                    </View>
+                  ) : liveKitState === 'unconfigured' && isCameraOn ? (
+                    <View style={[styles.syncBanner, { width: pageWidth }]}>
+                      <Text style={styles.syncBannerText}>
+                        LiveKit credentials missing in build · Local camera preview only
+                      </Text>
+                    </View>
+                  ) : isCameraOn && liveKitState === 'unsupported-runtime' ? (
+                    <View style={[styles.syncBanner, { width: pageWidth }]}>
+                      <Text style={styles.syncBannerText}>
+                        Local preview only in Expo Go · Use EAS APK or Web browser to stream live video
+                      </Text>
+                    </View>
                   ) : null}
 
                   <View style={[styles.gridFrame, { width: pageWidth }]}>
-                    {participantPages.length === 1 ? (
-                      renderGridPage(participantPages[0])
-                    ) : (
-                      <>
-                        <FlatList
-                          ref={pagerRef}
-                          style={styles.pagerList}
-                          data={participantPages}
-                          extraData={`${profile.studyMode}-${cameraConfirmed}-${isFocused}-${room.title}`}
-                          horizontal
-                          pagingEnabled
-                          initialNumToRender={1}
-                          maxToRenderPerBatch={2}
-                          windowSize={3}
-                          showsHorizontalScrollIndicator={false}
-                          keyExtractor={(_, idx) => `page-${idx}`}
-                          onMomentumScrollEnd={handlePagerScrollEnd}
-                          getItemLayout={(_, index) => ({
-                            length: pageWidth,
-                            offset: pageWidth * index,
-                            index,
-                          })}
-                          renderItem={({ item }) => renderGridPage(item)}
-                        />
-                        <View style={styles.paginationRow}>
-                          <Pressable
-                            style={[
-                              styles.pageArrowBtn,
-                              currentPage === 0 && styles.pageArrowBtnDisabled,
-                            ]}
-                            onPress={() => handleGoToPage(currentPage - 1)}
-                            disabled={currentPage === 0}
-                            accessibilityRole="button"
-                            accessibilityLabel="Previous slide"
-                          >
-                            <Text style={styles.pageArrowText}>‹</Text>
-                          </Pressable>
-
-                          <View style={styles.slideLabelWrap}>
-                            <Text style={styles.slideLabelText}>
-                              Slide {currentPage + 1} / {participantPages.length}
-                            </Text>
-                            <View style={styles.dotsRow}>
-                              {participantPages.map((_, idx) => (
-                                <Pressable
-                                  key={`dot-${idx}`}
-                                  style={[
-                                    styles.pageDot,
-                                    idx === currentPage && styles.pageDotActive,
-                                  ]}
-                                  onPress={() => handleGoToPage(idx)}
-                                  accessibilityRole="button"
-                                  accessibilityLabel={`Go to Slide ${idx + 1}`}
-                                />
-                              ))}
-                            </View>
-                          </View>
-
-                          <Pressable
-                            style={[
-                              styles.pageArrowBtn,
-                              currentPage === participantPages.length - 1 &&
-                              styles.pageArrowBtnDisabled,
-                            ]}
-                            onPress={() => handleGoToPage(currentPage + 1)}
-                            disabled={currentPage === participantPages.length - 1}
-                            accessibilityRole="button"
-                            accessibilityLabel="Next slide"
-                          >
-                            <Text style={styles.pageArrowText}>›</Text>
-                          </Pressable>
-                        </View>
-                      </>
-                    )}
+                    <FlatList
+                      key={`grid-cols-${gridColumns}`}
+                      data={displayedParticipants}
+                      extraData={`${profile.studyMode}-${profile.jurusan}-${cameraConfirmed}-${deskFacing}-${Object.entries(
+                        videoTracksByUserId
+                      )
+                        .map(
+                          ([id, ref]) =>
+                            `${id}:${ref.publication.trackSid ?? ''}:${
+                              ref.publication.isMuted ? 'm' : 'a'
+                            }`
+                        )
+                        .sort()
+                        .join(',')}-${isFocused}-${room.title}-${gridCellWidth}`}
+                      numColumns={gridColumns}
+                      keyExtractor={(item) => item.id}
+                      renderItem={renderParticipantTile}
+                      columnWrapperStyle={styles.gridRow}
+                      contentContainerStyle={styles.gridPageContent}
+                      showsVerticalScrollIndicator={false}
+                      initialNumToRender={16}
+                      maxToRenderPerBatch={16}
+                      windowSize={7}
+                      removeClippedSubviews={Platform.OS === 'android'}
+                    />
                   </View>
                 </View>
               ) : (
@@ -1682,15 +1899,10 @@ const styles = StyleSheet.create({
   },
   gridStageCenter: {
     flex: 1,
-    justifyContent: 'center',
     alignItems: 'center',
   },
   gridFrame: {
-    flexShrink: 1,
-    maxHeight: '100%',
-  },
-  pagerList: {
-    flexGrow: 0,
+    flex: 1,
   },
   botBanner: {
     backgroundColor: COLORS.babyPinkSoft,
@@ -1707,69 +1919,33 @@ const styles = StyleSheet.create({
     color: COLORS.maroon,
     textAlign: 'center',
   },
+  syncBanner: {
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 6,
+  },
+  syncBannerText: {
+    fontSize: 11,
+    fontFamily: FONTS.bold,
+    color: COLORS.maroon,
+    textAlign: 'center',
+  },
   gridPageContent: {
     gap: 6,
     paddingVertical: 2,
+    paddingBottom: 84,
   },
   gridRow: {
     flexDirection: 'row',
     alignItems: 'stretch',
     gap: 6,
   },
-  gridCell: {
-    flex: 1,
-  },
-  paginationRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 10,
-    paddingTop: 6,
-  },
-  slideLabelWrap: {
-    alignItems: 'center',
-    gap: 4,
-  },
-  slideLabelText: {
-    fontSize: 11,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-  },
-  pageArrowBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  pageArrowBtnDisabled: {
-    opacity: 0.35,
-  },
-  pageArrowText: {
-    fontSize: 16,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-    lineHeight: 18,
-  },
-  dotsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  pageDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: COLORS.border,
-  },
-  pageDotActive: {
-    width: 18,
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+  gridTileWrap: {
+    flexShrink: 0,
   },
   chatHeaderRow: {
     flexDirection: 'row',
