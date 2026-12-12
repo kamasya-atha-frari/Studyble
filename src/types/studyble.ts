@@ -9,6 +9,7 @@ export type LiveAnswerStatus = 'voting' | 'accepted' | 'discarded';
 export interface ActiveLiveQuestion {
   id: string;
   roomId: string;
+  askerId?: string;
   askerName: string;
   text: string;
   createdAt: string;
@@ -32,7 +33,7 @@ export interface ActiveLiveAnswer {
   resolutionNote?: string;
 }
 
-export type StudyMode = 'avatar' | 'desk' | 'face' | 'screen';
+export type StudyMode = 'avatar' | 'desk' | 'face';
 
 export type CameraPresenceMode = 'front' | 'desk' | 'off';
 
@@ -70,6 +71,7 @@ export interface StudyParticipant {
 
 export interface LiveMessageItem {
   id: string;
+  senderId?: string;
   sender: string;
   text: string;
   kind: LiveMessageKind;

@@ -131,19 +131,18 @@ const KEYS = {
   QUESTIONS: '@studyble_questions_v5',
   PROFILE: '@studyble_profile_v5',
   USERNAME_PROFILES: '@studyble_username_profiles_v1',
+  ACTIVE_SESSION: '@studyble_active_session_v1',
   SAVED_ACCOUNTS: '@studyble_saved_accounts_v1',
   BREAK_END_AT: '@studyble_break_end_at_ms_v1',
   DEVICE_USER_ID: '@studyble_device_user_id_v1',
 } as const;
 
-const LEGACY_GENERAL_MOCK_PEER_IDS = new Set([
-  'peer-tari',
-  'peer-fajar',
-  'peer-salsa',
-  'peer-kevin',
-]);
-
 export type RegisteredUserProfiles = Record<string, StudyProfileState>;
+
+export interface ActiveSessionState {
+  activeUsername: string;
+  hasSignedIn: boolean;
+}
 
 export function normalizeUsernameKey(username: string): string {
   return username.trim().toLowerCase();
@@ -159,7 +158,6 @@ const VALID_STUDY_MODES: ReadonlyArray<StudyMode> = [
   'avatar',
   'desk',
   'face',
-  'screen',
 ];
 
 const AMBIENT_KEYS: ReadonlyArray<AmbientChannelKey> = [
@@ -178,21 +176,21 @@ export const INITIAL_AMBIENT_MIXER: AmbientMixerState = {
 
 export const STUDY_COMPANION_BOTS: StudyParticipant[] = [
   {
-    id: 'bot-kopi',
-    name: 'Kopi Bot',
+    id: 'bot-companion-1',
+    name: 'Study Companion 1',
     studyMode: 'desk',
     level: 5,
     points: 50,
     weeklyHelpfulCount: 0,
     specialistBadge: 'Quiet Companion',
-    currentGoal: 'Sipping warm coffee & reviewing neat notes beside you',
+    currentGoal: 'Reviewing lecture notes quietly',
     privateChatEnabled: false,
     avatarEmoji: '☕',
     isBot: true,
   },
   {
-    id: 'bot-mochi',
-    name: 'Mochi Notes',
+    id: 'bot-companion-2',
+    name: 'Study Companion 2',
     studyMode: 'avatar',
     level: 4,
     points: 40,
@@ -204,34 +202,34 @@ export const STUDY_COMPANION_BOTS: StudyParticipant[] = [
     isBot: true,
   },
   {
-    id: 'bot-neko',
-    name: 'Neko Desk',
+    id: 'bot-companion-3',
+    name: 'Study Companion 3',
     studyMode: 'desk',
     level: 6,
     points: 60,
     weeklyHelpfulCount: 0,
     specialistBadge: 'Focus Keeper',
-    currentGoal: 'Keeping the desk lamp glowing for your 25-min block',
+    currentGoal: 'Staying on track for a 25-min focus block',
     privateChatEnabled: false,
     avatarEmoji: '🐱',
     isBot: true,
   },
   {
-    id: 'bot-bubu',
-    name: 'Bubu Pages',
+    id: 'bot-companion-4',
+    name: 'Study Companion 4',
     studyMode: 'avatar',
     level: 3,
     points: 30,
     weeklyHelpfulCount: 0,
     specialistBadge: 'Reading Pal',
-    currentGoal: 'Flipping through chapter highlights without distractions',
+    currentGoal: 'Reading chapter highlights without distractions',
     privateChatEnabled: false,
     avatarEmoji: '📖',
     isBot: true,
   },
   {
-    id: 'bot-owl',
-    name: 'Lofi Owl',
+    id: 'bot-companion-5',
+    name: 'Study Companion 5',
     studyMode: 'face',
     level: 7,
     points: 70,
@@ -244,192 +242,7 @@ export const STUDY_COMPANION_BOTS: StudyParticipant[] = [
   },
 ];
 
-const LARGE_ROOM_PEER_COUNT = 99; // 99 peers + current user = 100 participants (7 slides of 16)
-
-const SEED_FIRST_NAMES = [
-  'Alya', 'Bima', 'Citra', 'Dimas', 'Eka', 'Farhan', 'Gita', 'Hana',
-  'Iqbal', 'Jihan', 'Kamil', 'Laras', 'Maulana', 'Nayla', 'Omar', 'Putri',
-  'Qori', 'Rafi', 'Siti', 'Tariq', 'Umar', 'Vina', 'Wildan', 'Yasmine',
-  'Zahra', 'Arif', 'Bella', 'Chandra', 'Dewi', 'Edo', 'Fika', 'Galih',
-];
-
-const SEED_LAST_NAMES = [
-  'Pratiwi', 'Santoso', 'Wijaya', 'Hidayat', 'Kusuma', 'Saputra', 'Lestari',
-  'Nugroho', 'Ramadhani', 'Maulida', 'Fauzan', 'Permata', 'Hakim', 'Azzahra',
-  'Setiawan', 'Anggraini', 'Purnama', 'Syahputra',
-];
-
-const SEED_STUDY_GOALS = [
-  'Binary trees', 'DP practice', 'SQL joins', 'Calc limits', 'Stats notes',
-  'Graph BFS/DFS', 'OS threads', 'Sorting quiz', 'Linear alg', 'UI wireframe',
-  'ER diagram', 'Big-O proofs', 'Micro econ', 'Essay draft', 'Flashcards',
-  'Regex drills', 'Git workflow', 'API design', 'Bayes theorem', 'Case study',
-];
-
-const SEED_EMOJIS = [
-  '🦊', '🐻', '🐰', '🦉', '🦋', '🐼', '🐱', '🐨',
-  '🐣', '🦁', '🐸', '🐙', '🦄', '🐝', '🐢', '🐳',
-];
-
-const SEED_MODES: ReadonlyArray<StudyMode> = ['avatar', 'desk', 'face'];
-const SEED_BADGES: ReadonlyArray<string | undefined> = [
-  undefined,
-  undefined,
-  'Pro at Math',
-  undefined,
-  'Pro at Statistics',
-  undefined,
-];
-
-function buildLargeRoomPeers(
-  basePeers: StudyParticipant[],
-  targetCount: number
-): StudyParticipant[] {
-  const result = [...basePeers];
-  for (let i = basePeers.length; i < targetCount; i += 1) {
-    const first = SEED_FIRST_NAMES[i % SEED_FIRST_NAMES.length];
-    const last =
-      SEED_LAST_NAMES[(Math.floor(i / 2) + i * 3) % SEED_LAST_NAMES.length];
-    const level = (i % 13) + 1;
-    const points = level * 10 + ((i * 3) % 9);
-    const privateChatEnabled = i % 3 === 0;
-    const badge = SEED_BADGES[i % SEED_BADGES.length];
-    const goal = SEED_STUDY_GOALS[i % SEED_STUDY_GOALS.length];
-    result.push({
-      id: `peer-r1-${i + 1}`,
-      name: `${first} ${last}`,
-      studyMode: SEED_MODES[i % SEED_MODES.length],
-      level,
-      points,
-      weeklyHelpfulCount: i % 5 === 0 ? (i % 6) + 1 : 0,
-      specialistBadge: badge,
-      currentGoal: goal,
-      privateChatEnabled,
-      privateChatMotif: privateChatEnabled
-        ? `Open to discuss ${goal}`
-        : undefined,
-      avatarEmoji: SEED_EMOJIS[i % SEED_EMOJIS.length],
-    });
-  }
-  return result;
-}
-
-const ROOM_1_BASE_PEERS: StudyParticipant[] = [
-  {
-    id: 'peer-nadia',
-    name: 'Nadia Putri',
-    studyMode: 'desk',
-    level: 11,
-    points: 118,
-    weeklyHelpfulCount: 15,
-    specialistBadge: 'Pro at Statistics',
-    currentGoal: 'Binary tree proofs',
-    privateChatEnabled: true,
-    privateChatMotif: 'Happy to walk through recursion or Statistics questions',
-    avatarEmoji: '🦊',
-  },
-  {
-    id: 'peer-raka',
-    name: 'Raka Pratama',
-    studyMode: 'face',
-    level: 8,
-    points: 84,
-    weeklyHelpfulCount: 11,
-    specialistBadge: 'Pro at Math',
-    currentGoal: 'DP & recurrences',
-    privateChatEnabled: true,
-    privateChatMotif: 'Open for Math & Big-O complexity help',
-    avatarEmoji: '🐻',
-  },
-  {
-    id: 'peer-dina',
-    name: 'Dina Kartika',
-    studyMode: 'avatar',
-    level: 5,
-    points: 52,
-    weeklyHelpfulCount: 7,
-    currentGoal: 'Hash Map vs BST',
-    privateChatEnabled: true,
-    privateChatMotif: 'Let us compare data structure notes together',
-    avatarEmoji: '🐰',
-  },
-  {
-    id: 'peer-bagas',
-    name: 'Bagas Mahendra',
-    studyMode: 'desk',
-    level: 3,
-    points: 34,
-    weeklyHelpfulCount: 4,
-    currentGoal: 'Dijkstra trace',
-    privateChatEnabled: false,
-    avatarEmoji: '🦉',
-  },
-  {
-    id: 'peer-clara',
-    name: 'Clara Wijaya',
-    studyMode: 'avatar',
-    level: 6,
-    points: 63,
-    weeklyHelpfulCount: 9,
-    specialistBadge: 'Pro at Math',
-    currentGoal: 'Graph cheat-sheet',
-    privateChatEnabled: true,
-    privateChatMotif: 'Can help with discrete math & graph proofs',
-    avatarEmoji: '🦋',
-  },
-  {
-    id: 'peer-ilham',
-    name: 'Ilham Ramadhan',
-    studyMode: 'face',
-    level: 1,
-    points: 14,
-    weeklyHelpfulCount: 2,
-    currentGoal: 'Linked list drills',
-    privateChatEnabled: false,
-    avatarEmoji: '🐼',
-  },
-];
-
 export const INITIAL_ROOMS: StudyRoom[] = [
-  {
-    id: 'room-1',
-    title: 'Algorithm & Data Structures Focus',
-    category: 'Course',
-    activeStudents: LARGE_ROOM_PEER_COUNT,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: buildLargeRoomPeers(ROOM_1_BASE_PEERS, LARGE_ROOM_PEER_COUNT),
-    messages: [
-      {
-        id: 'm-1',
-        sender: 'Nadia Putri',
-        text: 'Is binary search worst-case time complexity always O(log n)?',
-        kind: 'question',
-        votes: 5,
-        hasVoted: false,
-        verified: true,
-        status: 'accepted',
-        answererName: 'Raka Pratama',
-        answerText: 'Yes — each step halves the sorted search range, so worst-case complexity is always O(log n).',
-        upVotes: 5,
-        downVotes: 0,
-        resolutionNote: 'Accepted · Ready to use (+1 pt)',
-        createdAt: '6m ago',
-        createdAtMs: 1700000001000,
-      },
-      {
-        id: 'm-2',
-        sender: 'Dina Kartika',
-        text: 'When is a Hash Map better than a Balanced BST for fast lookups?',
-        kind: 'question',
-        votes: 2,
-        hasVoted: false,
-        verified: false,
-        createdAt: '3m ago',
-        createdAtMs: 1700000002000,
-      },
-    ],
-  },
   {
     id: GENERAL_ROOM_ID,
     title: 'General Study Room',
@@ -437,200 +250,32 @@ export const INITIAL_ROOMS: StudyRoom[] = [
     coverImageUrl:
       'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
     activeStudents: 0,
-    focusMinutes: 50,
+    focusMinutes: 25,
     isJoined: false,
     participants: [],
-    messages: [
-      {
-        id: 'm-4',
-        sender: 'Tari Wulandari',
-        text: 'Any quick tips for separating definitions from theorems during exam prep?',
-        kind: 'question',
-        votes: 4,
-        hasVoted: false,
-        verified: true,
-        createdAt: '5m ago',
-      },
-      {
-        id: 'm-5',
-        sender: 'Fajar Nugroho',
-        text: 'Joining a 50-minute focus block while summarizing Chapter 3.',
-        kind: 'chat',
-        votes: 1,
-        hasVoted: false,
-        verified: false,
-        createdAt: '2m ago',
-      },
-    ],
-  },
-  {
-    id: 'room-interest-art',
-    title: 'Art',
-    category: 'Interest',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 8,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-art-1',
-        name: 'Alya Pratiwi',
-        studyMode: 'desk',
-        level: 4,
-        points: 42,
-        weeklyHelpfulCount: 5,
-        currentGoal: 'Sketching anatomy studies',
-        privateChatEnabled: true,
-        privateChatMotif: 'Open for digital art & color palette chats',
-        avatarEmoji: '🎨',
-      },
-      {
-        id: 'peer-art-2',
-        name: 'Vina Lestari',
-        studyMode: 'avatar',
-        level: 3,
-        points: 31,
-        weeklyHelpfulCount: 2,
-        currentGoal: 'Watercolor shading practice',
-        privateChatEnabled: false,
-        avatarEmoji: '🦋',
-      },
-    ],
-    messages: [],
-  },
-  {
-    id: 'room-interest-food',
-    title: 'Food & Drink',
-    category: 'Interest',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 6,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-food-1',
-        name: 'Hana Maulida',
-        studyMode: 'avatar',
-        level: 5,
-        points: 55,
-        weeklyHelpfulCount: 6,
-        currentGoal: 'Brewing notes & nutrition reading',
-        privateChatEnabled: true,
-        privateChatMotif: 'Love swapping coffee & meal-prep ideas',
-        avatarEmoji: '☕',
-      },
-    ],
-    messages: [],
-  },
-  {
-    id: 'room-interest-sports',
-    title: 'Sports & Gym',
-    category: 'Interest',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 9,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-sports-1',
-        name: 'Dimas Santoso',
-        studyMode: 'face',
-        level: 6,
-        points: 64,
-        weeklyHelpfulCount: 7,
-        currentGoal: 'Sports science & training log',
-        privateChatEnabled: true,
-        privateChatMotif: 'Happy to share workout routine tips',
-        avatarEmoji: '🏃',
-      },
-    ],
-    messages: [],
-  },
-  {
-    id: 'room-interest-social',
-    title: 'Social Impact',
-    category: 'Interest',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=700&q=80',
-    activeStudents: 7,
-    focusMinutes: 25,
-    isJoined: false,
-    participants: [
-      {
-        id: 'peer-social-1',
-        name: 'Nayla Azzahra',
-        studyMode: 'avatar',
-        level: 7,
-        points: 72,
-        weeklyHelpfulCount: 9,
-        currentGoal: 'Community project proposal',
-        privateChatEnabled: true,
-        privateChatMotif: 'Open for campus volunteer & social impact ideas',
-        avatarEmoji: '🌱',
-      },
-    ],
     messages: [],
   },
 ];
 
-export const INITIAL_QUESTIONS: QuestionItem[] = [
-  {
-    id: 'q-1',
-    title: 'When should we use useEffect vs useMemo in React Native?',
-    detail: 'Sometimes it is tricky to separate side effects from derived calculations in state.',
-    topic: 'Mobile Dev',
-    author: 'Nadia Kusuma',
-    roomId: 'room-1',
-    roomTitle: 'Data Structures & Algorithms',
-    createdAt: '18m ago',
-    createdAtMs: Date.now() - 18 * 60 * 1000,
-    votes: 6,
-    hasVoted: false,
-    answers: [
-      {
-        id: 'a-1',
-        author: 'Raka Pratama',
-        body: 'Use useMemo to cache expensive derived values during render; use useEffect to synchronize with external side effects like timers, subscriptions, or storage.',
-        createdAt: '10m ago',
-      },
-    ],
-  },
-  {
-    id: 'q-2',
-    title: 'How do you stay focused during a 25-minute Pomodoro without checking notifications?',
-    detail: 'Usually I get distracted around minute 10 and switch apps.',
-    topic: 'Study Habit',
-    author: 'Dimas Arya',
-    roomId: GENERAL_ROOM_ID,
-    roomTitle: 'General Study Room',
-    createdAt: '32m ago',
-    createdAtMs: Date.now() - 32 * 60 * 1000,
-    votes: 4,
-    hasVoted: false,
-    answers: [],
-  },
-];
+export const INITIAL_QUESTIONS: QuestionItem[] = [];
 
 export const INITIAL_PROFILE: StudyProfileState = {
-  accountProvider: 'google',
-  accountEmail: 'student.member@studyble.edu',
-  accountLabel: 'Google Account',
+  accountProvider: 'guest',
+  accountEmail: '',
+  accountLabel: '',
   onboardingCompleted: false,
-  studentName: 'Student Member',
-  jurusan: 'Information Systems Management',
-  courses: ['Statistics', 'Data Structures', 'Calculus II'],
-  interests: ['Study Habits', 'UI Design', 'Reading'],
-  goal: 'Finish 2 focus sessions & summarize lecture notes today',
-  points: 12,
-  completedSessions: 3,
-  completedFocusMinutes: 75,
+  studentName: '',
+  jurusan: '',
+  courses: [],
+  interests: [],
+  goal: '',
+  points: 0,
+  completedSessions: 0,
+  completedFocusMinutes: 0,
   defaultFocusMinutes: 25,
   studyMode: 'avatar',
   privateChatEnabled: false,
-  privateChatMotif: 'Ready to help with Statistics & Math fundamentals',
+  privateChatMotif: '',
   specialistBadges: [],
   privateChatCooldowns: {},
   dailyVerifiedDate: '',
@@ -712,6 +357,10 @@ function normalizeMessage(raw: unknown, fallbackIndex: number): LiveMessageItem 
 
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `m-restored-${fallbackIndex}`,
+    senderId:
+      typeof raw.senderId === 'string' && raw.senderId.trim()
+        ? raw.senderId.trim()
+        : undefined,
     sender: typeof raw.sender === 'string' && raw.sender.trim() ? raw.sender.trim() : 'Student',
     text,
     kind,
@@ -892,6 +541,10 @@ function normalizeRooms(raw: unknown): StudyRoom[] {
         ? {
             id: rawActiveQ.id,
             roomId: item.id,
+            askerId:
+              typeof rawActiveQ.askerId === 'string' && rawActiveQ.askerId.trim()
+                ? rawActiveQ.askerId.trim()
+                : undefined,
             askerName:
               typeof rawActiveQ.askerName === 'string' &&
               rawActiveQ.askerName.trim()
@@ -1203,19 +856,35 @@ function normalizeRegisteredUserProfiles(raw: unknown): RegisteredUserProfiles {
   return result;
 }
 
+function normalizeActiveSession(raw: unknown): ActiveSessionState {
+  if (!isRecord(raw)) {
+    return { activeUsername: '', hasSignedIn: false };
+  }
+  const activeUsername =
+    typeof raw.activeUsername === 'string' ? raw.activeUsername.trim() : '';
+  const hasSignedIn = Boolean(raw.hasSignedIn) && activeUsername.length > 0;
+  return {
+    activeUsername: hasSignedIn ? activeUsername : '',
+    hasSignedIn,
+  };
+}
+
 export async function loadStudybleData(): Promise<{
   rooms: StudyRoom[];
   questions: QuestionItem[];
   profile: StudyProfileState;
   registeredProfiles: RegisteredUserProfiles;
+  activeSession: ActiveSessionState;
 }> {
   try {
-    const [rawRooms, rawQuestions, rawProfile, rawRegistry] = await Promise.all([
-      AsyncStorage.getItem(KEYS.ROOMS),
-      AsyncStorage.getItem(KEYS.QUESTIONS),
-      AsyncStorage.getItem(KEYS.PROFILE),
-      AsyncStorage.getItem(KEYS.USERNAME_PROFILES),
-    ]);
+    const [rawRooms, rawQuestions, rawProfile, rawRegistry, rawSession] =
+      await Promise.all([
+        AsyncStorage.getItem(KEYS.ROOMS),
+        AsyncStorage.getItem(KEYS.QUESTIONS),
+        AsyncStorage.getItem(KEYS.PROFILE),
+        AsyncStorage.getItem(KEYS.USERNAME_PROFILES),
+        AsyncStorage.getItem(KEYS.ACTIVE_SESSION),
+      ]);
 
     const profile = rawProfile
       ? normalizeProfile(JSON.parse(rawProfile))
@@ -1235,6 +904,11 @@ export async function loadStudybleData(): Promise<{
       }
     }
 
+    const activeSession: ActiveSessionState =
+      rawSession !== null
+        ? normalizeActiveSession(JSON.parse(rawSession))
+        : { activeUsername: '', hasSignedIn: false };
+
     return {
       rooms: rawRooms ? normalizeRooms(JSON.parse(rawRooms)) : INITIAL_ROOMS,
       questions: rawQuestions
@@ -1242,6 +916,7 @@ export async function loadStudybleData(): Promise<{
         : INITIAL_QUESTIONS,
       profile,
       registeredProfiles,
+      activeSession,
     };
   } catch {
     return {
@@ -1249,7 +924,22 @@ export async function loadStudybleData(): Promise<{
       questions: INITIAL_QUESTIONS,
       profile: INITIAL_PROFILE,
       registeredProfiles: {},
+      activeSession: { activeUsername: '', hasSignedIn: false },
     };
+  }
+}
+
+export async function saveActiveSession(
+  session: ActiveSessionState
+): Promise<void> {
+  try {
+    const normalized: ActiveSessionState = {
+      activeUsername: session.hasSignedIn ? session.activeUsername.trim() : '',
+      hasSignedIn: Boolean(session.hasSignedIn) && session.activeUsername.trim().length > 0,
+    };
+    await AsyncStorage.setItem(KEYS.ACTIVE_SESSION, JSON.stringify(normalized));
+  } catch {
+    // Keep UI responsive if device storage write fails
   }
 }
 
@@ -1439,56 +1129,6 @@ function hashTitleIndex(value: string, modulo: number): number {
   return modulo > 0 ? hash % modulo : 0;
 }
 
-function buildStarterPeersForRoom(
-  title: string,
-  category: RoomCategory
-): StudyParticipant[] {
-  const slug = slugifyRoomKey(title) || 'room';
-  const topicGoal =
-    category === 'Interest'
-      ? `Exploring ${title} together`
-      : `Reviewing ${title} practice notes`;
-
-  return [
-    {
-      id: `peer-${slug}-1`,
-      name: 'Nadia Putri',
-      studyMode: 'desk',
-      level: 8,
-      points: 84,
-      weeklyHelpfulCount: 11,
-      specialistBadge: 'Pro at Statistics',
-      currentGoal: topicGoal,
-      privateChatEnabled: true,
-      privateChatMotif: `Happy to discuss ${title} questions`,
-      avatarEmoji: '🦊',
-    },
-    {
-      id: `peer-${slug}-2`,
-      name: 'Raka Pratama',
-      studyMode: 'avatar',
-      level: 5,
-      points: 52,
-      weeklyHelpfulCount: 6,
-      currentGoal: `25-minute focus sprint on ${title}`,
-      privateChatEnabled: true,
-      privateChatMotif: `Open for ${title} study check-ins`,
-      avatarEmoji: '🦉',
-    },
-    {
-      id: `peer-${slug}-3`,
-      name: 'Hana Salma',
-      studyMode: 'face',
-      level: 4,
-      points: 41,
-      weeklyHelpfulCount: 4,
-      currentGoal: `Organizing ${title} summary sheet`,
-      privateChatEnabled: false,
-      avatarEmoji: '🐻',
-    },
-  ];
-}
-
 function dedupeCleanLabels(values: ReadonlyArray<string>): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -1656,19 +1296,15 @@ export function ensureRoomsForAcademicProfile(
 }
 
 export async function resetStudybleData(): Promise<void> {
-  const initialSyncedRooms = ensureRoomsForAcademicProfile(INITIAL_ROOMS, {
-    jurusan: INITIAL_PROFILE.jurusan,
-    courses: INITIAL_PROFILE.courses,
-    interests: INITIAL_PROFILE.interests,
-  });
   try {
-    await Promise.all([
-      AsyncStorage.setItem(KEYS.ROOMS, JSON.stringify(initialSyncedRooms)),
-      AsyncStorage.setItem(KEYS.QUESTIONS, JSON.stringify(INITIAL_QUESTIONS)),
-      AsyncStorage.setItem(KEYS.PROFILE, JSON.stringify(INITIAL_PROFILE)),
-      AsyncStorage.setItem(KEYS.USERNAME_PROFILES, JSON.stringify({})),
-      AsyncStorage.setItem(KEYS.SAVED_ACCOUNTS, JSON.stringify([])),
-      AsyncStorage.removeItem(KEYS.BREAK_END_AT),
+    await AsyncStorage.multiRemove([
+      KEYS.ROOMS,
+      KEYS.QUESTIONS,
+      KEYS.PROFILE,
+      KEYS.USERNAME_PROFILES,
+      KEYS.ACTIVE_SESSION,
+      KEYS.SAVED_ACCOUNTS,
+      KEYS.BREAK_END_AT,
     ]);
   } catch {
     // Ignore storage reset error and let in-memory state reset cleanly

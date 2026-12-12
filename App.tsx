@@ -40,6 +40,7 @@ import {
   OnboardingFlowScreen,
   OnboardingPayload,
   OnboardingStep,
+  UsernameActionResult,
 } from './src/screens/OnboardingFlowScreen';
 import { PrivacySettingsScreen } from './src/screens/PrivacySettingsScreen';
 import { ProAtCertificationScreen } from './src/screens/ProAtCertificationScreen';
@@ -49,6 +50,32 @@ import { QnAScreen } from './src/screens/QnAScreen';
 import { QuestionDetailScreen } from './src/screens/QuestionDetailScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
 import { StudyReceiptScreen } from './src/screens/StudyReceiptScreen';
+import {
+  SyncedRoomMessage,
+  resolveRoomAnswerInFirebase,
+  sendRoomMessageToFirebase,
+  submitRoomAnswerToFirebase,
+  subscribeToMultipleRoomMessages,
+  toggleRoomQuestionVoteInFirebase,
+  voteRoomAnswerInFirebase,
+} from './src/services/liveRoomMessages';
+import { getSharedRoomId } from './src/services/liveRoomPresence';
+import {
+  mergeQuestionLists,
+  publishGlobalQuestion,
+  publishQuestionAnswer,
+  subscribeToGlobalQuestions,
+} from './src/services/qnaSync';
+import {
+  RemoteUsernameRecord,
+  SESSION_HEARTBEAT_INTERVAL_MS,
+  checkUsernameAvailability,
+  refreshUsernameSessionHeartbeat,
+  releaseUsernameSessionLock,
+  reserveUsernameInFirebase,
+  signInWithUsernameInFirebase,
+  syncUserProfileToFirebase,
+} from './src/services/usernameRegistry';
 import {
   INITIAL_PROFILE,
   INITIAL_QUESTIONS,
@@ -61,6 +88,7 @@ import {
   loadStudybleData,
   normalizeUsernameKey,
   resetStudybleData,
+  saveActiveSession,
   saveBreakEndAtMs,
   saveProfile,
   saveQuestions,
@@ -152,6 +180,42 @@ const BASE_TAB_BAR_STYLE = {
   borderTopColor: COLORS.maroonSoft,
 } as const;
 
+function buildProfileFromRemoteRecord(
+  record: RemoteUsernameRecord,
+  localFallback?: StudyProfileState
+): StudyProfileState {
+  const base = localFallback ?? INITIAL_PROFILE;
+  return {
+    ...base,
+    accountProvider: 'guest',
+    accountEmail: '',
+    accountLabel: 'Studyble Member',
+    onboardingCompleted: true,
+    studentName: record.username,
+    jurusan: record.major || base.jurusan,
+    courses: record.courses,
+    interests: record.interests,
+    goal: record.goal || base.goal,
+    points: Math.max(record.points, localFallback?.points ?? 0),
+    completedSessions: Math.max(
+      record.completedSessions,
+      localFallback?.completedSessions ?? 0
+    ),
+    completedFocusMinutes: Math.max(
+      record.completedFocusMinutes,
+      localFallback?.completedFocusMinutes ?? 0
+    ),
+    defaultFocusMinutes:
+      record.defaultFocusMinutes || base.defaultFocusMinutes || 25,
+    privateChatEnabled: record.privateChatEnabled,
+    privateChatMotif: record.privateChatMotif || base.privateChatMotif,
+    specialistBadges: Array.from(
+      new Set([...(localFallback?.specialistBadges ?? []), ...record.specialistBadges])
+    ),
+    studyMode: 'avatar',
+  };
+}
+
 function buildQuestionFromLiveMessage(
   room: StudyRoom,
   msg: LiveMessageItem
@@ -224,8 +288,15 @@ export default function App() {
   const [questions, setQuestions] = useState<QuestionItem[]>(INITIAL_QUESTIONS);
   const [profile, setProfile] = useState<StudyProfileState>(INITIAL_PROFILE);
   const [deviceUserId, setDeviceUserId] = useState<string>('current-user');
+  const deviceUserIdRef = useRef<string>(deviceUserId);
+  useEffect(() => {
+    deviceUserIdRef.current = deviceUserId;
+  }, [deviceUserId]);
   const [registeredProfiles, setRegisteredProfiles] =
     useState<RegisteredUserProfiles>({});
+  const [remoteMessagesByRoomId, setRemoteMessagesByRoomId] = useState<
+    Record<string, SyncedRoomMessage[]>
+  >({});
   const [hasConfirmedUsername, setHasConfirmedUsername] =
     useState<boolean>(false);
   const [onboardingInitialStep, setOnboardingInitialStep] =
@@ -237,32 +308,165 @@ export default function App() {
     registeredProfilesRef.current = registeredProfiles;
   }, [registeredProfiles]);
 
-  // Unified Peer Q&A list: persisted questions + any live-room questions not yet materialized
+  const remoteGlobalQuestionsRef = useRef<QuestionItem[]>([]);
+  const remoteGlobalQuestionIdsRef = useRef<Set<string>>(new Set());
+
+  // Subscribe to global Q&A questions & answers in Firebase RTDB (`qna/questions`)
+  useEffect(() => {
+    return subscribeToGlobalQuestions((remoteQuestions) => {
+      remoteGlobalQuestionsRef.current = remoteQuestions;
+      remoteGlobalQuestionIdsRef.current = new Set(
+        remoteQuestions.map((q) => q.id)
+      );
+      setQuestions((prev) => {
+        const merged = mergeQuestionLists(prev, remoteQuestions);
+        void saveQuestions(merged);
+        return merged;
+      });
+    });
+  }, []);
+
+  // Subscribe to Firebase RTDB messages across all of the user's rooms so Peer Q&A stays updated across devices
+  const subscribedSharedRoomIdsKey = useMemo(
+    () =>
+      Array.from(new Set(rooms.map((room) => getSharedRoomId(room))))
+        .sort()
+        .join('|'),
+    [rooms]
+  );
+
+  useEffect(() => {
+    if (!subscribedSharedRoomIdsKey || !deviceUserId) return;
+    const roomIds = subscribedSharedRoomIdsKey.split('|').filter(Boolean);
+    return subscribeToMultipleRoomMessages({
+      roomIds,
+      currentUserId: deviceUserId,
+      onAllMessagesChange: (map) => {
+        setRemoteMessagesByRoomId(map);
+      },
+    });
+  }, [subscribedSharedRoomIdsKey, deviceUserId]);
+
+  // Unified Peer Q&A list: persisted questions + local room questions + live Firebase RTDB room questions
   const unifiedQuestions = useMemo<QuestionItem[]>(() => {
-    const existingIds = new Set(questions.map((q) => q.id));
-    const roomDerived: QuestionItem[] = [];
+    const byId = new Map<string, QuestionItem>();
+
+    for (const q of questions) {
+      byId.set(q.id, q);
+    }
+
     for (const room of rooms) {
       for (const msg of room.messages) {
-        if (msg.kind !== 'question' || existingIds.has(msg.id)) continue;
-        existingIds.add(msg.id);
-        roomDerived.push(buildQuestionFromLiveMessage(room, msg));
+        if (msg.kind !== 'question' || byId.has(msg.id)) continue;
+        byId.set(msg.id, buildQuestionFromLiveMessage(room, msg));
       }
     }
-    return [...questions, ...roomDerived].sort(
+
+    // Merge real-time Firebase questions & answers from other devices into Peer Q&A
+    const roomBySharedId = new Map<string, StudyRoom>();
+    for (const room of rooms) {
+      roomBySharedId.set(getSharedRoomId(room), room);
+    }
+
+    for (const [sharedId, remoteList] of Object.entries(remoteMessagesByRoomId)) {
+      const matchedRoom = roomBySharedId.get(sharedId);
+      for (const msg of remoteList) {
+        if (msg.kind !== 'question') continue;
+        const resolvedRoomTitle =
+          msg.roomTitle || matchedRoom?.title || 'Study Room';
+        const resolvedRoomId = matchedRoom?.id || sharedId;
+        const existing = byId.get(msg.id);
+
+        if (existing) {
+          const hasSyncedAnswer =
+            Boolean(msg.answerText) &&
+            !existing.answers.some((a) => a.body === msg.answerText);
+          const nextAnswers =
+            hasSyncedAnswer && msg.answerText
+              ? [
+                  ...existing.answers,
+                  {
+                    id: msg.answerId || `ans-${msg.id}`,
+                    author: msg.answererName || 'Peer',
+                    body: msg.answerText,
+                    createdAt: msg.createdAt,
+                    verified: msg.status === 'accepted',
+                  },
+                ]
+              : existing.answers;
+          byId.set(msg.id, {
+            ...existing,
+            votes: Math.max(existing.votes, msg.votes),
+            status: msg.status ?? existing.status,
+            verified: msg.verified || existing.verified,
+            resolutionNote: msg.resolutionNote ?? existing.resolutionNote,
+            answers: nextAnswers,
+          });
+        } else {
+          byId.set(msg.id, {
+            id: msg.id,
+            title: msg.text,
+            detail: '',
+            topic: resolvedRoomTitle,
+            author: msg.sender,
+            roomId: resolvedRoomId,
+            roomTitle: resolvedRoomTitle,
+            createdAt: msg.createdAt,
+            createdAtMs: msg.createdAtMs,
+            votes: msg.votes,
+            hasVoted: msg.hasVoted,
+            verified: msg.verified,
+            status: msg.status,
+            resolutionNote: msg.resolutionNote,
+            answers: msg.answerText
+              ? [
+                  {
+                    id: msg.answerId || `ans-${msg.id}`,
+                    author: msg.answererName || 'Peer',
+                    body: msg.answerText,
+                    createdAt: msg.createdAt,
+                    verified: msg.status === 'accepted',
+                  },
+                ]
+              : [],
+          });
+        }
+      }
+    }
+
+    return Array.from(byId.values()).sort(
       (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
     );
-  }, [questions, rooms]);
+  }, [questions, rooms, remoteMessagesByRoomId]);
 
   const unifiedQuestionsRef = useRef<QuestionItem[]>(unifiedQuestions);
   unifiedQuestionsRef.current = unifiedQuestions;
 
   // Shared Pomodoro timer state synced across Home (RoomsScreen) and Join Live (LiveRoomScreen)
   const focusMinutes = Math.max(1, profile.defaultFocusMinutes);
+  const [focusDurationSeconds, setFocusDurationSeconds] = useState<number>(
+    INITIAL_PROFILE.defaultFocusMinutes * 60
+  );
   const [secondsLeft, setSecondsLeft] = useState<number>(
     INITIAL_PROFILE.defaultFocusMinutes * 60
   );
   const [isRunning, setIsRunning] = useState<boolean>(false);
   const [isAlarmFinished, setIsAlarmFinished] = useState<boolean>(false);
+
+  const focusDurationSecondsRef = useRef<number>(focusDurationSeconds);
+  useEffect(() => {
+    focusDurationSecondsRef.current = focusDurationSeconds;
+  }, [focusDurationSeconds]);
+
+  const secondsLeftRef = useRef<number>(secondsLeft);
+  useEffect(() => {
+    secondsLeftRef.current = secondsLeft;
+  }, [secondsLeft]);
+
+  const isAlarmFinishedRef = useRef<boolean>(isAlarmFinished);
+  useEffect(() => {
+    isAlarmFinishedRef.current = isAlarmFinished;
+  }, [isAlarmFinished]);
 
   // Full-screen BREAK TIME lock (5 -> 1), 5-minute wall-clock break timer, and break-finished alarm ("Small progress is still progress")
   const [breakCueCountdown, setBreakCueCountdown] = useState<number | null>(null);
@@ -304,9 +508,26 @@ export default function App() {
         ]);
       if (!active) return;
       setDeviceUserId(resolvedDeviceUserId);
+      deviceUserIdRef.current = resolvedDeviceUserId;
+
+      const activeKey = data.activeSession.hasSignedIn
+        ? normalizeUsernameKey(data.activeSession.activeUsername)
+        : '';
+      const sessionMatchedProfile = activeKey
+        ? data.registeredProfiles[activeKey]
+        : undefined;
+
       // Always start with camera OFF ('avatar') on app startup
       const loadedProfile: StudyProfileState = {
-        ...data.profile,
+        ...(sessionMatchedProfile ?? data.profile),
+        ...(data.activeSession.hasSignedIn && data.activeSession.activeUsername
+          ? {
+              studentName:
+                sessionMatchedProfile?.studentName ||
+                data.activeSession.activeUsername,
+              onboardingCompleted: true,
+            }
+          : {}),
         studyMode: 'avatar',
       };
       const syncedRooms = ensureRoomsForAcademicProfile(data.rooms, {
@@ -317,7 +538,12 @@ export default function App() {
       setRooms(syncedRooms);
       roomsRef.current = syncedRooms;
       void saveRooms(syncedRooms);
-      setQuestions(data.questions);
+      const hydratedQuestions = mergeQuestionLists(
+        data.questions,
+        remoteGlobalQuestionsRef.current
+      );
+      setQuestions(hydratedQuestions);
+      void saveQuestions(hydratedQuestions);
       setProfile(loadedProfile);
       profileRef.current = loadedProfile;
       setRegisteredProfiles(data.registeredProfiles);
@@ -325,7 +551,67 @@ export default function App() {
       if (Object.keys(data.registeredProfiles).length > 0) {
         void saveRegisteredUserProfiles(data.registeredProfiles);
       }
-      setSecondsLeft(Math.max(1, loadedProfile.defaultFocusMinutes) * 60);
+      if (data.activeSession.hasSignedIn && data.activeSession.activeUsername) {
+        setHasConfirmedUsername(true);
+        void saveActiveSession(data.activeSession);
+        // Reconcile restored session & refresh single-device lock in Firebase RTDB
+        void (async () => {
+          const signInRes = await signInWithUsernameInFirebase(
+            loadedProfile.studentName,
+            resolvedDeviceUserId
+          );
+          if (!active) return;
+          if (signInRes.lockedByOtherDevice) {
+            // Another device took over after timeout — sign this device out cleanly
+            void saveActiveSession({ activeUsername: '', hasSignedIn: false });
+            setHasConfirmedUsername(false);
+            setOnboardingInitialStep('welcome');
+            return;
+          }
+          if (signInRes.ok && signInRes.record) {
+            const reconciled = buildProfileFromRemoteRecord(
+              signInRes.record,
+              profileRef.current
+            );
+            profileRef.current = reconciled;
+            setProfile(reconciled);
+            void saveProfile(reconciled);
+            const rKey = normalizeUsernameKey(reconciled.studentName);
+            if (rKey) {
+              setRegisteredProfiles((prev) => {
+                const nextReg: RegisteredUserProfiles = {
+                  ...prev,
+                  [rKey]: reconciled,
+                };
+                registeredProfilesRef.current = nextReg;
+                void saveRegisteredUserProfiles(nextReg);
+                return nextReg;
+              });
+            }
+            setRooms((prev) => {
+              const resynced = ensureRoomsForAcademicProfile(prev, {
+                jurusan: reconciled.jurusan,
+                courses: reconciled.courses,
+                interests: reconciled.interests,
+              });
+              roomsRef.current = resynced;
+              void saveRooms(resynced);
+              return resynced;
+            });
+          } else if (signInRes.notFound) {
+            void reserveUsernameInFirebase({
+              profile: loadedProfile,
+              deviceUserId: resolvedDeviceUserId,
+            });
+          }
+        })();
+      }
+      const initialFocusSec = Math.max(1, loadedProfile.defaultFocusMinutes) * 60;
+      focusDurationSecondsRef.current = initialFocusSec;
+      secondsLeftRef.current = initialFocusSec;
+      setFocusDurationSeconds(initialFocusSec);
+      setSecondsLeft(initialFocusSec);
+      isAlarmFinishedRef.current = false;
       setIsRunning(false);
       setIsAlarmFinished(false);
 
@@ -407,26 +693,26 @@ export default function App() {
   }, []);
 
   const handleSendLiveMessage = useCallback(
-    (roomId: string, text: string) => {
+    (
+      roomId: string,
+      text: string,
+      onSyncError?: (errorMessage: string) => void
+    ) => {
       const clean = text.trim();
       if (!clean) return;
 
       const now = Date.now();
-      const msgId = `m-${now}`;
+      const senderId = deviceUserIdRef.current;
+      const msgId = `m-${now}-${Math.random().toString(36).slice(2, 6)}`;
       const senderName = profileRef.current.studentName;
       const targetRoom = roomsRef.current.find((r) => r.id === roomId);
       const originRoomTitle = targetRoom?.title ?? 'Study Room';
 
+      // 1. Optimistically prepend to the active room's messages immediately so the sender
+      //    always sees their sent message in the Chat drawer right away (no floating popup for sender).
       setRooms((prev) => {
         const updated = prev.map((room) => {
           if (room.id !== roomId) return room;
-          const nextQuestion: ActiveLiveQuestion = {
-            id: msgId,
-            roomId,
-            askerName: senderName,
-            text: clean,
-            createdAt: 'Just now',
-          };
           const nextAnswer: ActiveLiveAnswer | null | undefined =
             room.activeLiveAnswer && room.activeLiveAnswer.status !== 'voting'
               ? null
@@ -434,16 +720,16 @@ export default function App() {
 
           return {
             ...room,
-            activeLiveQuestion: nextQuestion,
             activeLiveAnswer: nextAnswer,
             messages: [
               {
                 id: msgId,
+                senderId,
                 sender: senderName,
                 text: clean,
                 kind: 'question' as LiveMessageKind,
-                votes: 1,
-                hasVoted: true,
+                votes: 0,
+                hasVoted: false,
                 verified: false,
                 createdAt: 'Just now',
                 createdAtMs: now,
@@ -455,6 +741,19 @@ export default function App() {
         roomsRef.current = updated;
         void saveRooms(updated);
         return updated;
+      });
+
+      // 2. Broadcast to Firebase RTDB (`rooms/${sharedRoomId}/messages/${msgId}`) with error surfacing
+      const sharedId = targetRoom ? getSharedRoomId(targetRoom) : roomId;
+      void sendRoomMessageToFirebase({
+        roomId: sharedId,
+        roomTitle: originRoomTitle,
+        id: msgId,
+        senderId,
+        sender: senderName,
+        text: clean,
+        createdAtMs: now,
+        onError: onSyncError,
       });
 
       // Persist linked question in Peer Q&A so tapping it opens its answer thread
@@ -478,29 +777,53 @@ export default function App() {
         void saveQuestions(updated);
         return updated;
       });
+      void publishGlobalQuestion(linkedQuestion);
     },
     []
   );
 
   const handleSubmitLiveAnswer = useCallback(
-    (roomId: string, questionId: string, answerText: string) => {
+    (
+      roomId: string,
+      questionId: string,
+      answerText: string,
+      questionMeta?: ActiveLiveQuestion
+    ) => {
       const clean = answerText.trim();
       if (!clean) return;
 
       const now = Date.now();
       const answerId = `ans-${now}`;
+      const answererId = deviceUserIdRef.current;
       const answererName = profileRef.current.studentName;
       const targetRoom = roomsRef.current.find((r) => r.id === roomId);
-      const activeQSnapshot = targetRoom?.activeLiveQuestion;
-      if (!targetRoom || !activeQSnapshot || activeQSnapshot.id !== questionId) {
+      const activeQSnapshot =
+        questionMeta && questionMeta.id === questionId
+          ? questionMeta
+          : targetRoom?.activeLiveQuestion?.id === questionId
+          ? targetRoom.activeLiveQuestion
+          : undefined;
+      if (!targetRoom || !activeQSnapshot) {
         return;
       }
+
+      // Sync the live answer + 30s vote deadline to Firebase RTDB so the asker & other peers see it in real time
+      const sharedId = getSharedRoomId(targetRoom);
+      const voteEndsAtMs = now + LIVE_ANSWER_VOTE_DURATION_MS;
+      void submitRoomAnswerToFirebase({
+        roomId: sharedId,
+        messageId: questionId,
+        answerId,
+        answerText: clean,
+        answererId,
+        answererName,
+        voteEndsAtMs,
+      });
 
       setRooms((prev) => {
         const updated = prev.map((room) => {
           if (room.id !== roomId) return room;
-          const activeQ = room.activeLiveQuestion;
-          if (!activeQ || activeQ.id !== questionId) return room;
+          const activeQ = activeQSnapshot;
 
           const newAnswer: ActiveLiveAnswer = {
             id: answerId,
@@ -534,6 +857,7 @@ export default function App() {
             : [
                 {
                   id: activeQ.id,
+                  senderId: activeQ.askerId,
                   sender: activeQ.askerName,
                   text: activeQ.text,
                   kind: 'question' as LiveMessageKind,
@@ -550,7 +874,10 @@ export default function App() {
 
           return {
             ...room,
-            activeLiveQuestion: null,
+            activeLiveQuestion:
+              room.activeLiveQuestion?.id === activeQ.id
+                ? null
+                : room.activeLiveQuestion,
             activeLiveAnswer: newAnswer,
             messages: nextMessages,
           };
@@ -560,47 +887,85 @@ export default function App() {
         return updated;
       });
 
-      // Mirror the live answer into the linked Peer Q&A thread
+      // Mirror the live answer into the linked Q&A thread and sync globally via Firebase RTDB
+      const newAnswerEntry = {
+        id: answerId,
+        author: answererName,
+        body: clean,
+        createdAt: 'Just now',
+      };
+      const existingLiveQ = unifiedQuestionsRef.current.find(
+        (q) => q.id === questionId
+      );
+      const syncedLiveQuestion: QuestionItem = existingLiveQ
+        ? {
+            ...existingLiveQ,
+            createdAtMs: now,
+            answers: [...existingLiveQ.answers, newAnswerEntry],
+          }
+        : {
+            id: activeQSnapshot.id,
+            title: activeQSnapshot.text,
+            detail: '',
+            topic: targetRoom.title,
+            author: activeQSnapshot.askerName,
+            roomId: targetRoom.id,
+            roomTitle: targetRoom.title,
+            createdAt: activeQSnapshot.createdAt,
+            createdAtMs: now,
+            votes: 1,
+            hasVoted: false,
+            answers: [newAnswerEntry],
+          };
+
       setQuestions((prev) => {
         const exists = prev.some((q) => q.id === questionId);
-        const newAnswerEntry = {
-          id: answerId,
-          author: answererName,
-          body: clean,
-          createdAt: 'Just now',
-        };
         const updated = exists
           ? prev.map((q) =>
               q.id === questionId
-                ? { ...q, createdAtMs: now, answers: [...q.answers, newAnswerEntry] }
+                ? {
+                    ...q,
+                    createdAtMs: now,
+                    answers: [...q.answers, newAnswerEntry],
+                  }
                 : q
             )
-          : [
-              {
-                id: activeQSnapshot.id,
-                title: activeQSnapshot.text,
-                detail: '',
-                topic: targetRoom.title,
-                author: activeQSnapshot.askerName,
-                roomId: targetRoom.id,
-                roomTitle: targetRoom.title,
-                createdAt: activeQSnapshot.createdAt,
-                createdAtMs: now,
-                votes: 1,
-                hasVoted: false,
-                answers: [newAnswerEntry],
-              },
-              ...prev,
-            ];
+          : [syncedLiveQuestion, ...prev];
         void saveQuestions(updated);
         return updated;
       });
+      if (remoteGlobalQuestionIdsRef.current.has(syncedLiveQuestion.id)) {
+        void publishQuestionAnswer(
+          syncedLiveQuestion.id,
+          syncedLiveQuestion.answers
+        );
+      } else {
+        void publishGlobalQuestion(syncedLiveQuestion);
+      }
     },
     []
   );
 
   const handleVoteLiveAnswer = useCallback(
-    (roomId: string, answerId: string, choice: LiveVoteChoice) => {
+    (
+      roomId: string,
+      answerId: string,
+      choice: LiveVoteChoice,
+      questionId?: string
+    ) => {
+      const targetRoom = roomsRef.current.find((r) => r.id === roomId);
+      const targetQuestionId =
+        questionId || targetRoom?.activeLiveAnswer?.questionId;
+      if (targetRoom && targetQuestionId) {
+        const sharedId = getSharedRoomId(targetRoom);
+        void voteRoomAnswerInFirebase({
+          roomId: sharedId,
+          messageId: targetQuestionId,
+          voterId: deviceUserIdRef.current,
+          choice,
+        });
+      }
+
       setRooms((prev) => {
         const updated = prev.map((room) => {
           if (room.id !== roomId) return room;
@@ -735,6 +1100,15 @@ export default function App() {
                 ...room.messages,
               ];
 
+          void resolveRoomAnswerInFirebase({
+            roomId: getSharedRoomId(room),
+            messageId: ans.questionId,
+            status: 'discarded',
+            upVotes: ans.upVotes,
+            downVotes: ans.downVotes,
+            resolutionNote: discardedNote,
+          });
+
           return {
             ...room,
             activeLiveAnswer: {
@@ -809,6 +1183,15 @@ export default function App() {
               },
               ...room.messages,
             ];
+
+        void resolveRoomAnswerInFirebase({
+          roomId: getSharedRoomId(room),
+          messageId: ans.questionId,
+          status: 'accepted',
+          upVotes: ans.upVotes,
+          downVotes: ans.downVotes,
+          resolutionNote,
+        });
 
         return {
           ...room,
@@ -895,6 +1278,15 @@ export default function App() {
   }, [hasVotingLiveAnswer]);
 
   const handleToggleLiveVote = useCallback((roomId: string, messageId: string) => {
+    const targetRoom = roomsRef.current.find((r) => r.id === roomId);
+    if (targetRoom) {
+      void toggleRoomQuestionVoteInFirebase({
+        roomId: getSharedRoomId(targetRoom),
+        messageId,
+        voterId: deviceUserIdRef.current,
+      });
+    }
+
     setRooms((prev) => {
       const updated = prev.map((room) => {
         if (room.id !== roomId) return room;
@@ -973,8 +1365,11 @@ export default function App() {
     if (breakCueCountdown !== 0) return;
     const endAtMs = Date.now() + BREAK_DURATION_SECONDS * 1000;
     setBreakCueCountdown(null);
+    const resetSec = Math.max(1, focusDurationSecondsRef.current);
+    isAlarmFinishedRef.current = false;
     setIsAlarmFinished(false);
-    setSecondsLeft(focusMinutes * 60);
+    secondsLeftRef.current = resetSec;
+    setSecondsLeft(resetSec);
     setBreakEndAtMs(endAtMs);
     setBreakSecondsLeft(BREAK_DURATION_SECONDS);
     setIsBreakFinished(false);
@@ -1026,20 +1421,59 @@ export default function App() {
 
   const handleDismissBreakAlarm = useCallback(() => {
     setIsBreakFinished(false);
+    isAlarmFinishedRef.current = false;
     setIsAlarmFinished(false);
     setIsRunning(false);
-    setSecondsLeft(focusMinutes * 60);
-  }, [focusMinutes]);
+    const resetSec = Math.max(1, focusDurationSecondsRef.current);
+    secondsLeftRef.current = resetSec;
+    setSecondsLeft(resetSec);
+  }, []);
 
   const handleStartNextFocusAfterBreak = useCallback(() => {
     setIsBreakFinished(false);
+    isAlarmFinishedRef.current = false;
     setIsAlarmFinished(false);
-    setSecondsLeft(focusMinutes * 60);
+    const resetSec = Math.max(1, focusDurationSecondsRef.current);
+    secondsLeftRef.current = resetSec;
+    setSecondsLeft(resetSec);
     setIsRunning(true);
-  }, [focusMinutes]);
+  }, []);
+
+  const handleSetFocusDurationSeconds = useCallback((totalSeconds: number) => {
+    const clampedSeconds = Math.max(
+      1,
+      Math.min(180 * 60 + 59, Math.round(totalSeconds))
+    );
+    const approxMinutes = Math.max(
+      1,
+      Math.min(180, Math.round(clampedSeconds / 60))
+    );
+    focusDurationSecondsRef.current = clampedSeconds;
+    secondsLeftRef.current = clampedSeconds;
+    isAlarmFinishedRef.current = false;
+    setFocusDurationSeconds(clampedSeconds);
+    setSecondsLeft(clampedSeconds);
+    setIsRunning(false);
+    setIsAlarmFinished(false);
+    setBreakCueCountdown(null);
+    setProfile((prev) => {
+      if (prev.defaultFocusMinutes === approxMinutes) return prev;
+      const updated: StudyProfileState = {
+        ...prev,
+        defaultFocusMinutes: approxMinutes,
+      };
+      void saveProfile(updated);
+      return updated;
+    });
+  }, []);
 
   const handleSetFocusMinutes = useCallback((mins: number) => {
-    const clamped = Math.max(1, Math.min(120, Math.round(mins)));
+    const clamped = Math.max(1, Math.min(180, Math.round(mins)));
+    const nextSeconds = clamped * 60;
+    focusDurationSecondsRef.current = nextSeconds;
+    secondsLeftRef.current = nextSeconds;
+    isAlarmFinishedRef.current = false;
+    setFocusDurationSeconds(nextSeconds);
     setProfile((prev) => {
       const updated: StudyProfileState = {
         ...prev,
@@ -1051,34 +1485,42 @@ export default function App() {
     setIsRunning(false);
     setIsAlarmFinished(false);
     setBreakCueCountdown(null);
-    setSecondsLeft(clamped * 60);
+    setSecondsLeft(nextSeconds);
   }, []);
 
   const handleToggleTimer = useCallback(() => {
     if (breakCueCountdown !== null) return;
 
-    if (isAlarmFinished) {
+    if (isAlarmFinishedRef.current) {
+      isAlarmFinishedRef.current = false;
       setIsAlarmFinished(false);
       setIsRunning(false);
-      setSecondsLeft(focusMinutes * 60);
+      const resetSec = Math.max(1, focusDurationSecondsRef.current);
+      secondsLeftRef.current = resetSec;
+      setSecondsLeft(resetSec);
       return;
     }
 
-    if (secondsLeft <= 0) {
-      setSecondsLeft(focusMinutes * 60);
+    if (secondsLeftRef.current <= 0) {
+      const resetSec = Math.max(1, focusDurationSecondsRef.current);
+      secondsLeftRef.current = resetSec;
+      setSecondsLeft(resetSec);
       setIsRunning(true);
       return;
     }
 
     setIsRunning((prev) => !prev);
-  }, [breakCueCountdown, isAlarmFinished, secondsLeft, focusMinutes]);
+  }, [breakCueCountdown]);
 
   const handleResetTimer = useCallback(() => {
     if (breakCueCountdown !== null) return;
     setIsRunning(false);
+    isAlarmFinishedRef.current = false;
     setIsAlarmFinished(false);
-    setSecondsLeft(focusMinutes * 60);
-  }, [breakCueCountdown, focusMinutes]);
+    const resetSec = Math.max(1, focusDurationSecondsRef.current);
+    secondsLeftRef.current = resetSec;
+    setSecondsLeft(resetSec);
+  }, [breakCueCountdown]);
 
   const handleUpdateAmbientMixer = useCallback((ambientMixer: AmbientMixerState) => {
     setProfile((prev) => {
@@ -1217,40 +1659,53 @@ export default function App() {
       setProfile(updatedProfile);
       void saveProfile(updatedProfile);
 
+      const applyVerifyToQuestion = (q: QuestionItem): QuestionItem => ({
+        ...q,
+        verified: true,
+        answers: q.answers.map((a) => {
+          if (a.id !== answerId) return a;
+          const existingVerifiers = a.verifiedBy ?? [];
+          const nextVerifiers = existingVerifiers.includes(current.studentName)
+            ? existingVerifiers
+            : [...existingVerifiers, current.studentName];
+          return {
+            ...a,
+            verified: true,
+            verifiedBy: nextVerifiers,
+          };
+        }),
+      });
+
+      const baseVerifiedQ = unifiedQuestionsRef.current.find(
+        (q) => q.id === questionId
+      );
+      const syncedVerifiedQuestion = baseVerifiedQ
+        ? applyVerifyToQuestion(baseVerifiedQ)
+        : null;
+
       setQuestions((prev) => {
         const exists = prev.some((q) => q.id === questionId);
         const sourceList = exists
           ? prev
-          : (() => {
-              const fallback = unifiedQuestionsRef.current.find(
-                (q) => q.id === questionId
-              );
-              return fallback ? [fallback, ...prev] : prev;
-            })();
-        const updated = sourceList.map((q) => {
-          if (q.id !== questionId) return q;
-          return {
-            ...q,
-            verified: true,
-            answers: q.answers.map((a) => {
-              if (a.id !== answerId) return a;
-              const existingVerifiers = a.verifiedBy ?? [];
-              const nextVerifiers = existingVerifiers.includes(
-                current.studentName
-              )
-                ? existingVerifiers
-                : [...existingVerifiers, current.studentName];
-              return {
-                ...a,
-                verified: true,
-                verifiedBy: nextVerifiers,
-              };
-            }),
-          };
-        });
+          : baseVerifiedQ
+          ? [baseVerifiedQ, ...prev]
+          : prev;
+        const updated = sourceList.map((q) =>
+          q.id === questionId ? applyVerifyToQuestion(q) : q
+        );
         void saveQuestions(updated);
         return updated;
       });
+      if (syncedVerifiedQuestion) {
+        if (remoteGlobalQuestionIdsRef.current.has(syncedVerifiedQuestion.id)) {
+          void publishQuestionAnswer(
+            syncedVerifiedQuestion.id,
+            syncedVerifiedQuestion.answers
+          );
+        } else {
+          void publishGlobalQuestion(syncedVerifiedQuestion);
+        }
+      }
 
       return {
         awarded: true,
@@ -1274,28 +1729,41 @@ export default function App() {
     });
   }, []);
 
-  const handleAddQuestion = useCallback((title: string, detail: string, topic: string) => {
-    const newQuestion: QuestionItem = {
-      id: `q-${Date.now()}`,
-      title,
-      detail,
-      topic,
-      votes: 1,
-      hasVoted: true,
-      answers: [],
-    };
-    setQuestions((prev) => {
-      const updated = [newQuestion, ...prev];
-      void saveQuestions(updated);
-      return updated;
-    });
+  const handleAddQuestion = useCallback(
+    (title: string, detail: string, topic: string) => {
+      const cleanTitle = title.trim();
+      if (!cleanTitle) return;
+      const cleanDetail = detail.trim();
+      const cleanTopic = topic.trim() || 'General';
+      const now = Date.now();
+      const newQuestion: QuestionItem = {
+        id: `q-${now}`,
+        title: cleanTitle,
+        detail: cleanDetail,
+        topic: cleanTopic,
+        roomTitle: cleanTopic,
+        author: profileRef.current.studentName,
+        createdAt: 'Just now',
+        createdAtMs: now,
+        votes: 1,
+        hasVoted: true,
+        answers: [],
+      };
+      setQuestions((prev) => {
+        const updated = [newQuestion, ...prev];
+        void saveQuestions(updated);
+        return updated;
+      });
+      void publishGlobalQuestion(newQuestion);
 
-    setProfile((prev) => {
-      const updatedProfile = { ...prev, points: prev.points + 1 };
-      void saveProfile(updatedProfile);
-      return updatedProfile;
-    });
-  }, []);
+      setProfile((prev) => {
+        const updatedProfile = { ...prev, points: prev.points + 1 };
+        void saveProfile(updatedProfile);
+        return updatedProfile;
+      });
+    },
+    []
+  );
 
   const handleToggleVote = useCallback((questionId: string) => {
     setQuestions((prev) => {
@@ -1324,26 +1792,39 @@ export default function App() {
       createdAt: 'Just now',
     };
 
+    const baseAnsweredQ = unifiedQuestionsRef.current.find(
+      (q) => q.id === questionId
+    );
+    const syncedAnsweredQuestion: QuestionItem | null = baseAnsweredQ
+      ? {
+          ...baseAnsweredQ,
+          answers: [...baseAnsweredQ.answers, newAnswer],
+        }
+      : null;
+
     setQuestions((prev) => {
       const exists = prev.some((q) => q.id === questionId);
       const sourceList = exists
         ? prev
-        : (() => {
-            const fallback = unifiedQuestionsRef.current.find(
-              (q) => q.id === questionId
-            );
-            return fallback ? [fallback, ...prev] : prev;
-          })();
-      const updated = sourceList.map((q) => {
-        if (q.id !== questionId) return q;
-        return {
-          ...q,
-          answers: [...q.answers, newAnswer],
-        };
-      });
+        : baseAnsweredQ
+        ? [baseAnsweredQ, ...prev]
+        : prev;
+      const updated = sourceList.map((q) =>
+        q.id === questionId ? { ...q, answers: [...q.answers, newAnswer] } : q
+      );
       void saveQuestions(updated);
       return updated;
     });
+    if (syncedAnsweredQuestion) {
+      if (remoteGlobalQuestionIdsRef.current.has(syncedAnsweredQuestion.id)) {
+        void publishQuestionAnswer(
+          syncedAnsweredQuestion.id,
+          syncedAnsweredQuestion.answers
+        );
+      } else {
+        void publishGlobalQuestion(syncedAnsweredQuestion);
+      }
+    }
 
     setProfile((prev) => {
       const updatedProfile = { ...prev, points: prev.points + 3 };
@@ -1354,10 +1835,15 @@ export default function App() {
 
   const handleUpdateProfile = useCallback((next: Partial<StudyProfileState>) => {
     if (typeof next.defaultFocusMinutes === 'number') {
-      const clamped = Math.max(1, Math.min(120, Math.round(next.defaultFocusMinutes)));
+      const clamped = Math.max(1, Math.min(180, Math.round(next.defaultFocusMinutes)));
+      const nextSec = clamped * 60;
+      focusDurationSecondsRef.current = nextSec;
+      secondsLeftRef.current = nextSec;
+      isAlarmFinishedRef.current = false;
+      setFocusDurationSeconds(nextSec);
       setIsRunning(false);
       setIsAlarmFinished(false);
-      setSecondsLeft(clamped * 60);
+      setSecondsLeft(nextSec);
     }
     const previousKey = normalizeUsernameKey(profileRef.current.studentName);
     const mergedProfile: StudyProfileState = {
@@ -1403,44 +1889,270 @@ export default function App() {
     }
   }, []);
 
-  const handleEnterExistingUser = useCallback((enteredUsername: string) => {
-    const key = normalizeUsernameKey(enteredUsername);
-    const existingProfile = registeredProfilesRef.current[key];
-    if (!existingProfile) return;
+  // Keep the signed-in user's Firebase RTDB `usernames/$normalizedUsername` record
+  // and local username registry synced whenever academic preferences, points, or sessions change
+  const lastSyncedProfileSigRef = useRef<string>('');
+  const syncableProfileSig = useMemo(
+    () =>
+      JSON.stringify({
+        username: profile.studentName.trim(),
+        major: profile.jurusan.trim(),
+        courses: profile.courses,
+        interests: profile.interests,
+        goal: profile.goal.trim(),
+        points: profile.points,
+        completedSessions: profile.completedSessions,
+        completedFocusMinutes: profile.completedFocusMinutes,
+        defaultFocusMinutes: profile.defaultFocusMinutes,
+        privateChatEnabled: profile.privateChatEnabled,
+        privateChatMotif: profile.privateChatMotif.trim(),
+        specialistBadges: profile.specialistBadges,
+      }),
+    [
+      profile.studentName,
+      profile.jurusan,
+      profile.courses,
+      profile.interests,
+      profile.goal,
+      profile.points,
+      profile.completedSessions,
+      profile.completedFocusMinutes,
+      profile.defaultFocusMinutes,
+      profile.privateChatEnabled,
+      profile.privateChatMotif,
+      profile.specialistBadges,
+    ]
+  );
 
-    const restoredProfile: StudyProfileState = {
-      ...existingProfile,
-      onboardingCompleted: true,
-      studyMode: 'avatar',
+  useEffect(() => {
+    if (isLoading || !hasConfirmedUsername) {
+      lastSyncedProfileSigRef.current = '';
+      return;
+    }
+    const cleanName = profile.studentName.trim();
+    if (!cleanName) return;
+
+    // On initial sign-in/hydration pass, record the baseline signature without an extra write
+    if (!lastSyncedProfileSigRef.current) {
+      lastSyncedProfileSigRef.current = syncableProfileSig;
+      return;
+    }
+    if (lastSyncedProfileSigRef.current === syncableProfileSig) {
+      return;
+    }
+    lastSyncedProfileSigRef.current = syncableProfileSig;
+
+    const key = normalizeUsernameKey(cleanName);
+    if (key) {
+      const nextReg: RegisteredUserProfiles = {
+        ...registeredProfilesRef.current,
+        [key]: { ...profile, studyMode: 'avatar' },
+      };
+      registeredProfilesRef.current = nextReg;
+      setRegisteredProfiles(nextReg);
+      void saveRegisteredUserProfiles(nextReg);
+    }
+
+    void syncUserProfileToFirebase({
+      profile,
+      deviceUserId: deviceUserIdRef.current,
+    });
+  }, [isLoading, hasConfirmedUsername, syncableProfileSig, profile]);
+
+  // Periodic single-device session heartbeat (every 60s + on foreground) while signed in
+  useEffect(() => {
+    if (isLoading || !hasConfirmedUsername) return;
+    const cleanName = profile.studentName.trim();
+    if (!cleanName || !deviceUserId) return;
+
+    let active = true;
+    const sendHeartbeat = async () => {
+      const res = await refreshUsernameSessionHeartbeat(cleanName, deviceUserId);
+      if (!active) return;
+      if (res.lostLock) {
+        lastSyncedProfileSigRef.current = '';
+        void saveActiveSession({ activeUsername: '', hasSignedIn: false });
+        setIsRunning(false);
+        setIsAlarmFinished(false);
+        setOnboardingInitialStep('welcome');
+        setHasConfirmedUsername(false);
+      }
     };
-    profileRef.current = restoredProfile;
-    setProfile(restoredProfile);
-    void saveProfile(restoredProfile);
 
-    setIsRunning(false);
-    setIsAlarmFinished(false);
-    setSecondsLeft(Math.max(1, restoredProfile.defaultFocusMinutes) * 60);
+    void sendHeartbeat();
+    const interval = setInterval(() => {
+      void sendHeartbeat();
+    }, SESSION_HEARTBEAT_INTERVAL_MS);
 
-    setRooms((prev) => {
-      const synced = ensureRoomsForAcademicProfile(prev, {
-        jurusan: restoredProfile.jurusan,
-        courses: restoredProfile.courses,
-        interests: restoredProfile.interests,
-      });
-      roomsRef.current = synced;
-      void saveRooms(synced);
-      return synced;
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void sendHeartbeat();
+      }
     });
 
-    setHasConfirmedUsername(true);
-  }, []);
+    return () => {
+      active = false;
+      clearInterval(interval);
+      appStateSub.remove();
+    };
+  }, [isLoading, hasConfirmedUsername, profile.studentName, deviceUserId]);
+
+  const handleCheckNewUsername = useCallback(
+    async (enteredUsername: string): Promise<UsernameActionResult> => {
+      const clean = enteredUsername.trim();
+      const key = normalizeUsernameKey(clean);
+      if (!key) {
+        return { ok: false, error: 'Please enter a username to continue.' };
+      }
+
+      const availability = await checkUsernameAvailability(clean);
+      if (availability.error) {
+        return { ok: false, error: availability.error };
+      }
+      if (!availability.available || Boolean(registeredProfilesRef.current[key])) {
+        return {
+          ok: false,
+          alreadyTaken: true,
+          error:
+            'Username is already taken. Please choose a different username.',
+        };
+      }
+      return { ok: true };
+    },
+    []
+  );
+
+  const handleSignInExistingUser = useCallback(
+    async (enteredUsername: string): Promise<UsernameActionResult> => {
+      const clean = enteredUsername.trim();
+      const key = normalizeUsernameKey(clean);
+      if (!key) {
+        return { ok: false, error: 'Please enter a username to continue.' };
+      }
+
+      const localProfile = registeredProfilesRef.current[key];
+      const currentDeviceId = deviceUserIdRef.current;
+
+      // Atomically claim the single-device active session lock in Firebase RTDB
+      const signInResult = await signInWithUsernameInFirebase(
+        clean,
+        currentDeviceId
+      );
+
+      if (signInResult.lockedByOtherDevice) {
+        return {
+          ok: false,
+          error:
+            signInResult.error ||
+            'This account is already signed in on another device. Sign out on that device first.',
+        };
+      }
+
+      if (!signInResult.ok && !signInResult.notFound) {
+        return {
+          ok: false,
+          error:
+            signInResult.error ||
+            'Could not sign in right now. Please try again.',
+        };
+      }
+
+      if (signInResult.notFound && !localProfile) {
+        return {
+          ok: false,
+          error: 'Username not found. Create a new username instead.',
+        };
+      }
+
+      const restoredProfile: StudyProfileState = signInResult.record
+        ? buildProfileFromRemoteRecord(signInResult.record, localProfile)
+        : {
+            ...localProfile!,
+            onboardingCompleted: true,
+            studyMode: 'avatar',
+          };
+
+      // Backfill legacy local-only profile to Firebase RTDB so it is globally reserved & locked
+      if (signInResult.notFound && localProfile) {
+        const reserveRes = await reserveUsernameInFirebase({
+          profile: restoredProfile,
+          deviceUserId: currentDeviceId,
+        });
+        if (!reserveRes.ok) {
+          return {
+            ok: false,
+            error:
+              reserveRes.error ||
+              'This account is already signed in on another device. Sign out on that device first.',
+          };
+        }
+      }
+
+      profileRef.current = restoredProfile;
+      setProfile(restoredProfile);
+      void saveProfile(restoredProfile);
+
+      const nextReg: RegisteredUserProfiles = {
+        ...registeredProfilesRef.current,
+        [normalizeUsernameKey(restoredProfile.studentName)]: restoredProfile,
+      };
+      registeredProfilesRef.current = nextReg;
+      setRegisteredProfiles(nextReg);
+      void saveRegisteredUserProfiles(nextReg);
+
+      void saveActiveSession({
+        activeUsername: restoredProfile.studentName,
+        hasSignedIn: true,
+      });
+
+      const restoredSec = Math.max(1, restoredProfile.defaultFocusMinutes) * 60;
+      focusDurationSecondsRef.current = restoredSec;
+      secondsLeftRef.current = restoredSec;
+      isAlarmFinishedRef.current = false;
+      setFocusDurationSeconds(restoredSec);
+      setIsRunning(false);
+      setIsAlarmFinished(false);
+      setSecondsLeft(restoredSec);
+
+      setRooms((prev) => {
+        const synced = ensureRoomsForAcademicProfile(prev, {
+          jurusan: restoredProfile.jurusan,
+          courses: restoredProfile.courses,
+          interests: restoredProfile.interests,
+        });
+        roomsRef.current = synced;
+        void saveRooms(synced);
+        return synced;
+      });
+
+      setHasConfirmedUsername(true);
+      return { ok: true };
+    },
+    []
+  );
 
   const handleCompleteNewUserSetup = useCallback(
-    ({ studentName, jurusan, courses, interests }: OnboardingPayload) => {
+    async ({
+      studentName,
+      jurusan,
+      courses,
+      interests,
+    }: OnboardingPayload): Promise<UsernameActionResult> => {
       const cleanName = studentName.trim();
-      if (!cleanName) return;
+      if (!cleanName) {
+        return { ok: false, error: 'Please enter a username to continue.' };
+      }
       const cleanMajor = jurusan.trim() || INITIAL_PROFILE.jurusan;
       const key = normalizeUsernameKey(cleanName);
+
+      if (registeredProfilesRef.current[key]) {
+        return {
+          ok: false,
+          alreadyTaken: true,
+          error:
+            'Username is already taken. Please choose a different username.',
+        };
+      }
 
       const newUserProfile: StudyProfileState = {
         ...INITIAL_PROFILE,
@@ -1463,6 +2175,20 @@ export default function App() {
         studyMode: 'avatar',
       };
 
+      const reserveResult = await reserveUsernameInFirebase({
+        profile: newUserProfile,
+        deviceUserId: deviceUserIdRef.current,
+      });
+      if (!reserveResult.ok) {
+        return {
+          ok: false,
+          alreadyTaken: reserveResult.alreadyTaken,
+          error:
+            reserveResult.error ||
+            'Username is already taken. Please choose a different username.',
+        };
+      }
+
       profileRef.current = newUserProfile;
       setProfile(newUserProfile);
       void saveProfile(newUserProfile);
@@ -1477,9 +2203,19 @@ export default function App() {
         return updatedRegistry;
       });
 
+      void saveActiveSession({
+        activeUsername: cleanName,
+        hasSignedIn: true,
+      });
+
+      const newUserSec = Math.max(1, newUserProfile.defaultFocusMinutes) * 60;
+      focusDurationSecondsRef.current = newUserSec;
+      secondsLeftRef.current = newUserSec;
+      isAlarmFinishedRef.current = false;
+      setFocusDurationSeconds(newUserSec);
       setIsRunning(false);
       setIsAlarmFinished(false);
-      setSecondsLeft(Math.max(1, newUserProfile.defaultFocusMinutes) * 60);
+      setSecondsLeft(newUserSec);
 
       // Provision and align live study rooms for the new user's selected Major, Courses & Interests
       setRooms((prev) => {
@@ -1494,9 +2230,24 @@ export default function App() {
       });
 
       setHasConfirmedUsername(true);
+      return { ok: true };
     },
     []
   );
+
+  const handleSignOut = useCallback(async () => {
+    const activeUsername = profileRef.current.studentName.trim();
+    const currentDeviceId = deviceUserIdRef.current;
+    lastSyncedProfileSigRef.current = '';
+    if (activeUsername) {
+      await releaseUsernameSessionLock(activeUsername, currentDeviceId);
+    }
+    await saveActiveSession({ activeUsername: '', hasSignedIn: false });
+    setIsRunning(false);
+    setIsAlarmFinished(false);
+    setOnboardingInitialStep('welcome');
+    setHasConfirmedUsername(false);
+  }, []);
 
   const handleUpdateGoal = useCallback(
     (nextGoal: string) => {
@@ -1508,6 +2259,11 @@ export default function App() {
   );
 
   const handleResetAll = useCallback(async () => {
+    const activeUsername = profileRef.current.studentName.trim();
+    if (activeUsername) {
+      await releaseUsernameSessionLock(activeUsername, deviceUserIdRef.current);
+    }
+    lastSyncedProfileSigRef.current = '';
     await resetStudybleData();
     const initialSyncedRooms = ensureRoomsForAcademicProfile(INITIAL_ROOMS, {
       jurusan: INITIAL_PROFILE.jurusan,
@@ -1520,7 +2276,9 @@ export default function App() {
     registeredProfilesRef.current = {};
     setRooms(initialSyncedRooms);
     roomsRef.current = initialSyncedRooms;
-    setQuestions(INITIAL_QUESTIONS);
+    setQuestions(
+      mergeQuestionLists(INITIAL_QUESTIONS, remoteGlobalQuestionsRef.current)
+    );
     setProfile(INITIAL_PROFILE);
     profileRef.current = INITIAL_PROFILE;
     setIsRunning(false);
@@ -1530,7 +2288,12 @@ export default function App() {
     setBreakSecondsLeft(0);
     setIsBreakFinished(false);
     setBreakGameOpen(false);
-    setSecondsLeft(INITIAL_PROFILE.defaultFocusMinutes * 60);
+    const resetDefaultSec = INITIAL_PROFILE.defaultFocusMinutes * 60;
+    focusDurationSecondsRef.current = resetDefaultSec;
+    secondsLeftRef.current = resetDefaultSec;
+    isAlarmFinishedRef.current = false;
+    setFocusDurationSeconds(resetDefaultSec);
+    setSecondsLeft(resetDefaultSec);
   }, []);
 
   if (!fontsReady) {
@@ -1548,19 +2311,14 @@ export default function App() {
   }
 
   if (!hasConfirmedUsername) {
-    const registeredUsernames = Object.values(registeredProfiles).map(
-      (entry) => entry.studentName
-    );
     return (
       <View style={styles.root}>
         <StatusBar style="dark" />
         <OnboardingFlowScreen
           initialStep={onboardingInitialStep}
-          initialUsername={
-            profile.onboardingCompleted ? profile.studentName : ''
-          }
-          registeredUsernames={registeredUsernames}
-          onEnterExistingUser={handleEnterExistingUser}
+          initialUsername=""
+          onCheckNewUsername={handleCheckNewUsername}
+          onSignInExistingUser={handleSignInExistingUser}
           onCompleteNewUserSetup={handleCompleteNewUserSetup}
         />
       </View>
@@ -1628,6 +2386,7 @@ export default function App() {
                       isRunning={isRunning}
                       isAlarmFinished={isAlarmFinished}
                       onSetFocusMinutes={handleSetFocusMinutes}
+                      onSetFocusDurationSeconds={handleSetFocusDurationSeconds}
                       onToggleTimer={handleToggleTimer}
                       onResetTimer={handleResetTimer}
                     />
@@ -1661,6 +2420,7 @@ export default function App() {
                       isAlarmFinished={isAlarmFinished}
                       isBreakOverlayActive={breakOverlayMode !== null}
                       onSetFocusMinutes={handleSetFocusMinutes}
+                      onSetFocusDurationSeconds={handleSetFocusDurationSeconds}
                       onToggleTimer={handleToggleTimer}
                       onResetTimer={handleResetTimer}
                       onOpenBreakGame={handleOpenBreakGame}
@@ -1671,7 +2431,7 @@ export default function App() {
             )}
           </Tab.Screen>
 
-          <Tab.Screen name="QnATab" options={{ title: 'Peer Q&A' }}>
+          <Tab.Screen name="QnATab" options={{ title: 'Q&A' }}>
             {() => (
               <QnAStack.Navigator screenOptions={{ headerShown: false }}>
                 <QnAStack.Screen name="QnAList">
@@ -1681,6 +2441,7 @@ export default function App() {
                       onOpenQuestion={(questionId) =>
                         navigation.navigate('QuestionDetail', { questionId })
                       }
+                      onAddQuestion={handleAddQuestion}
                     />
                   )}
                 </QnAStack.Screen>
@@ -1710,6 +2471,8 @@ export default function App() {
                     <ProfileScreen
                       profile={profile}
                       onNavigate={(screen) => navigation.navigate(screen)}
+                      onSignOut={handleSignOut}
+                      onResetAll={handleResetAll}
                     />
                   )}
                 </ProfileStack.Screen>

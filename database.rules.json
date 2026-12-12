@@ -7,7 +7,30 @@
           "$userId": {
             ".write": "newData.exists() ? (newData.hasChildren(['userId', 'name', 'studyMode', 'lastSeenAt']) && newData.child('userId').val() === $userId) : true"
           }
+        },
+        "messages": {
+          ".read": true,
+          "$messageId": {
+            ".write": "newData.exists() ? newData.hasChildren(['id', 'senderId', 'sender', 'text', 'createdAtMs']) : true"
+          }
         }
+      }
+    },
+    "qna": {
+      "questions": {
+        ".read": true,
+        "$questionId": {
+          ".write": "newData.exists() ? newData.hasChildren(['id', 'title']) : true",
+          "answers": {
+            ".write": true
+          }
+        }
+      }
+    },
+    "usernames": {
+      "$normalizedUsername": {
+        ".read": true,
+        ".write": "newData.exists() && newData.hasChildren(['username', 'deviceUserId', 'major', 'createdAtMs'])"
       }
     }
   }

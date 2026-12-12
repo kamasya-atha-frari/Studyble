@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Animated,
   Easing,
   KeyboardAvoidingView,
@@ -14,13 +15,12 @@ import {
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { SectionCard } from '../components/SectionCard';
-import {
-  ACADEMIC_MAJOR_OPTIONS,
-  normalizeUsernameKey,
-} from '../storage/storage';
+import { validateUsernameFormat } from '../services/usernameRegistry';
+import { ACADEMIC_MAJOR_OPTIONS } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
 
 export type OnboardingStep = 'welcome' | 'major' | 'courses' | 'interests';
+export type WelcomeEntryMode = 'signup' | 'signin';
 
 export interface OnboardingPayload {
   studentName: string;
@@ -29,12 +29,20 @@ export interface OnboardingPayload {
   interests: string[];
 }
 
+export interface UsernameActionResult {
+  ok: boolean;
+  error?: string;
+  alreadyTaken?: boolean;
+}
+
 interface OnboardingFlowScreenProps {
   initialStep?: OnboardingStep;
   initialUsername?: string;
-  registeredUsernames: string[];
-  onEnterExistingUser: (username: string) => void;
-  onCompleteNewUserSetup: (payload: OnboardingPayload) => void;
+  onCheckNewUsername: (username: string) => Promise<UsernameActionResult>;
+  onSignInExistingUser: (username: string) => Promise<UsernameActionResult>;
+  onCompleteNewUserSetup: (
+    payload: OnboardingPayload
+  ) => Promise<UsernameActionResult>;
 }
 
 const MAJOR_OPTIONS: ReadonlyArray<string> = ACADEMIC_MAJOR_OPTIONS;
@@ -137,21 +145,25 @@ const INTEREST_OPTIONS: ReadonlyArray<string> = [
 export function OnboardingFlowScreen({
   initialStep = 'welcome',
   initialUsername = '',
-  registeredUsernames,
-  onEnterExistingUser,
+  onCheckNewUsername,
+  onSignInExistingUser,
   onCompleteNewUserSetup,
 }: OnboardingFlowScreenProps) {
   const [step, setStep] = useState<OnboardingStep>(initialStep);
+  const [entryMode, setEntryMode] = useState<WelcomeEntryMode>(
+    initialUsername.trim().length > 0 ? 'signin' : 'signup'
+  );
 
   // Entrance animation for the opening welcome view
   const heroOpacity = useRef(new Animated.Value(0)).current;
   const heroScale = useRef(new Animated.Value(0.95)).current;
 
-  // Step 1: Required Username entry on every app open
+  // Step 1: Username entry (Create New Username vs Sign In With Existing Username)
   const [username, setUsername] = useState<string>(initialUsername.trim());
   const [usernameError, setUsernameError] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Academic setup for new (unregistered) usernames: Major -> Courses -> Interests
+  // Academic setup for new usernames: Major -> Courses -> Interests
   const [selectedMajor, setSelectedMajor] = useState<string>(MAJOR_OPTIONS[0]);
   const [selectedCourses, setSelectedCourses] = useState<string[]>([]);
   const [customCourse, setCustomCourse] = useState<string>('');
@@ -166,7 +178,9 @@ export function OnboardingFlowScreen({
   }, [initialStep]);
 
   useEffect(() => {
-    setUsername(initialUsername.trim());
+    const trimmed = initialUsername.trim();
+    setUsername(trimmed);
+    setEntryMode(trimmed.length > 0 ? 'signin' : 'signup');
     setUsernameError('');
   }, [initialUsername]);
 
@@ -191,15 +205,6 @@ export function OnboardingFlowScreen({
     ]).start();
   }, [step, heroOpacity, heroScale]);
 
-  const matchedRegisteredName = useMemo(() => {
-    const key = normalizeUsernameKey(username);
-    if (!key) return null;
-    return (
-      registeredUsernames.find((name) => normalizeUsernameKey(name) === key) ??
-      null
-    );
-  }, [username, registeredUsernames]);
-
   const availableCourses = useMemo(() => {
     const majorCourses = COURSES_BY_MAJOR[selectedMajor] ?? CORE_COURSES;
     return Array.from(
@@ -212,31 +217,51 @@ export function OnboardingFlowScreen({
     [selectedInterests]
   );
 
-  const handleSubmitUsername = () => {
+  const handleSubmitUsername = async () => {
+    if (isSubmitting) return;
     const clean = username.trim();
-    if (!clean) {
-      setUsernameError('Please enter a username to continue.');
+    const formatError = validateUsernameFormat(clean);
+    if (formatError) {
+      setUsernameError(formatError);
       return;
     }
 
     setUsernameError('');
+    setIsSubmitting(true);
+    try {
+      if (entryMode === 'signin') {
+        const result = await onSignInExistingUser(clean);
+        if (!result.ok) {
+          setUsernameError(
+            result.error ||
+              'Username not found. Create a new username instead.'
+          );
+        }
+        return;
+      }
 
-    // Returning / registered username -> load saved profile & go straight to Study Rooms
-    if (matchedRegisteredName) {
-      onEnterExistingUser(matchedRegisteredName);
-      return;
+      // Create New Username mode: verify uniqueness in Firebase RTDB before onboarding
+      const result = await onCheckNewUsername(clean);
+      if (!result.ok) {
+        setUsernameError(
+          result.error ||
+            'Username is already taken. Please choose a different username.'
+        );
+        return;
+      }
+
+      setUsername(clean);
+      setSelectedMajor(MAJOR_OPTIONS[0]);
+      setSelectedCourses([]);
+      setCustomCourse('');
+      setCourseError('');
+      setSelectedInterests([]);
+      setCustomInterest('');
+      setInterestError('');
+      setStep('major');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    // New / unregistered username -> complete Major, Courses & Interests setup
-    setUsername(clean);
-    setSelectedMajor(MAJOR_OPTIONS[0]);
-    setSelectedCourses([]);
-    setCustomCourse('');
-    setCourseError('');
-    setSelectedInterests([]);
-    setCustomInterest('');
-    setInterestError('');
-    setStep('major');
   };
 
   const toggleCourse = (course: string) => {
@@ -291,10 +316,12 @@ export function OnboardingFlowScreen({
     if (interestError) setInterestError('');
   };
 
-  const handleFinishNewUserSetup = () => {
+  const handleFinishNewUserSetup = async () => {
+    if (isSubmitting) return;
     const cleanName = username.trim();
     if (!cleanName) {
       setStep('welcome');
+      setEntryMode('signup');
       setUsernameError('Please enter a username to continue.');
       return;
     }
@@ -304,12 +331,31 @@ export function OnboardingFlowScreen({
     }
 
     setInterestError('');
-    onCompleteNewUserSetup({
-      studentName: cleanName,
-      jurusan: selectedMajor.trim() || MAJOR_OPTIONS[0],
-      courses: selectedCourses,
-      interests: selectedInterests,
-    });
+    setIsSubmitting(true);
+    try {
+      const result = await onCompleteNewUserSetup({
+        studentName: cleanName,
+        jurusan: selectedMajor.trim() || MAJOR_OPTIONS[0],
+        courses: selectedCourses,
+        interests: selectedInterests,
+      });
+      if (!result.ok) {
+        if (result.alreadyTaken) {
+          setStep('welcome');
+          setEntryMode('signup');
+          setUsernameError(
+            result.error ||
+              'Username is already taken. Please choose a different username.'
+          );
+        } else {
+          setInterestError(
+            result.error || 'Could not save your profile. Please try again.'
+          );
+        }
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   // STEP 1: Clean "studyble" Opening / Username Entry View
@@ -345,11 +391,65 @@ export function OnboardingFlowScreen({
             </Animated.View>
 
             <SectionCard style={styles.card}>
-              <Text style={styles.sectionEyebrow}>ENTER STUDYBLE</Text>
-              <Text style={styles.cardTitle}>Enter your username</Text>
+              <View style={styles.modeSwitchRow}>
+                <Pressable
+                  style={[
+                    styles.modeTabBtn,
+                    entryMode === 'signup' && styles.modeTabBtnActive,
+                  ]}
+                  onPress={() => {
+                    if (isSubmitting) return;
+                    setEntryMode('signup');
+                    setUsernameError('');
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: entryMode === 'signup' }}
+                >
+                  <Text
+                    style={[
+                      styles.modeTabText,
+                      entryMode === 'signup' && styles.modeTabTextActive,
+                    ]}
+                  >
+                    Create Username
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.modeTabBtn,
+                    entryMode === 'signin' && styles.modeTabBtnActive,
+                  ]}
+                  onPress={() => {
+                    if (isSubmitting) return;
+                    setEntryMode('signin');
+                    setUsernameError('');
+                  }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: entryMode === 'signin' }}
+                >
+                  <Text
+                    style={[
+                      styles.modeTabText,
+                      entryMode === 'signin' && styles.modeTabTextActive,
+                    ]}
+                  >
+                    Sign In
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.sectionEyebrow}>
+                {entryMode === 'signup' ? 'NEW ACCOUNT' : 'RETURNING MEMBER'}
+              </Text>
+              <Text style={styles.cardTitle}>
+                {entryMode === 'signup'
+                  ? 'Create a unique username'
+                  : 'Sign in with username'}
+              </Text>
               <Text style={styles.helperText}>
-                Enter your username to jump into Study Rooms or set up a new
-                profile.
+                {entryMode === 'signup'
+                  ? 'Pick a unique username to reserve your Studyble profile, then select your Major, Courses, and Interests.'
+                  : 'Enter your existing Studyble username to restore your saved profile and jump straight into Study Rooms.'}
               </Text>
 
               <Text style={styles.fieldLabel}>Username</Text>
@@ -360,11 +460,17 @@ export function OnboardingFlowScreen({
                   setUsername(text);
                   if (usernameError) setUsernameError('');
                 }}
-                placeholder="e.g. Alex, Maya, Nadia"
+                placeholder={
+                  entryMode === 'signup'
+                    ? 'Enter a unique username'
+                    : 'Enter your username'
+                }
                 placeholderTextColor={COLORS.textMuted}
-                autoCapitalize="words"
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isSubmitting}
                 returnKeyType="done"
-                onSubmitEditing={handleSubmitUsername}
+                onSubmitEditing={() => void handleSubmitUsername()}
                 accessibilityLabel="Username"
               />
 
@@ -375,13 +481,32 @@ export function OnboardingFlowScreen({
               <Pressable
                 style={({ pressed }) => [
                   styles.primaryButterBtn,
-                  pressed && styles.btnPressed,
+                  isSubmitting && styles.btnDisabled,
+                  pressed && !isSubmitting && styles.btnPressed,
                 ]}
-                onPress={handleSubmitUsername}
+                onPress={() => void handleSubmitUsername()}
+                disabled={isSubmitting}
                 accessibilityRole="button"
-                accessibilityLabel="Continue"
+                accessibilityLabel={
+                  entryMode === 'signup' ? 'Create Username' : 'Sign In'
+                }
               >
-                <Text style={styles.primaryButterBtnText}>Continue →</Text>
+                {isSubmitting ? (
+                  <View style={styles.btnLoadingRow}>
+                    <ActivityIndicator size="small" color={COLORS.maroon} />
+                    <Text style={styles.primaryButterBtnText}>
+                      {entryMode === 'signup'
+                        ? 'Checking username...'
+                        : 'Signing in...'}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.primaryButterBtnText}>
+                    {entryMode === 'signup'
+                      ? 'Create Username →'
+                      : 'Sign In →'}
+                  </Text>
+                )}
               </Pressable>
             </SectionCard>
           </ScrollView>
@@ -667,13 +792,24 @@ export function OnboardingFlowScreen({
             <Pressable
               style={({ pressed }) => [
                 styles.primaryButterBtn,
-                pressed && styles.btnPressed,
+                isSubmitting && styles.btnDisabled,
+                pressed && !isSubmitting && styles.btnPressed,
               ]}
-              onPress={handleFinishNewUserSetup}
+              onPress={() => void handleFinishNewUserSetup()}
+              disabled={isSubmitting}
             >
-              <Text style={styles.primaryButterBtnText}>
-                Enter Study Rooms →
-              </Text>
+              {isSubmitting ? (
+                <View style={styles.btnLoadingRow}>
+                  <ActivityIndicator size="small" color={COLORS.maroon} />
+                  <Text style={styles.primaryButterBtnText}>
+                    Reserving username...
+                  </Text>
+                </View>
+              ) : (
+                <Text style={styles.primaryButterBtnText}>
+                  Enter Study Rooms →
+                </Text>
+              )}
             </Pressable>
           </SectionCard>
         </ScrollView>
@@ -779,6 +915,45 @@ const styles = StyleSheet.create({
   },
   card: {
     gap: 11,
+  },
+  modeSwitchRow: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.babyPinkSoft,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
+    borderRadius: 12,
+    padding: 3,
+    gap: 4,
+    marginBottom: 2,
+  },
+  modeTabBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modeTabBtnActive: {
+    backgroundColor: COLORS.maroon,
+  },
+  modeTabText: {
+    fontSize: 12.5,
+    fontFamily: FONTS.bold,
+    color: COLORS.maroon,
+  },
+  modeTabTextActive: {
+    color: COLORS.butterYellow,
+    fontFamily: FONTS.extraBold,
+  },
+  btnLoadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  btnDisabled: {
+    opacity: 0.72,
   },
   cardTitle: {
     fontSize: 19,
