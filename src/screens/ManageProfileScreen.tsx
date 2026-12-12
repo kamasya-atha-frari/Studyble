@@ -40,7 +40,6 @@ export function ManageProfileScreen({
   onResetAll,
   onBack,
 }: ManageProfileScreenProps) {
-  const [nameInput, setNameInput] = useState<string>(profile.studentName);
   const [majorInput, setMajorInput] = useState<string>(profile.jurusan);
   const [coursesInput, setCoursesInput] = useState<string>(
     profile.courses.join(', ')
@@ -64,13 +63,11 @@ export function ManageProfileScreen({
   }, []);
 
   useEffect(() => {
-    setNameInput(profile.studentName);
     setMajorInput(profile.jurusan);
     setCoursesInput(profile.courses.join(', '));
     setInterestsInput(profile.interests.join(', '));
     setGoalInput(profile.goal);
   }, [
-    profile.studentName,
     profile.jurusan,
     profile.courses,
     profile.interests,
@@ -87,25 +84,22 @@ export function ManageProfileScreen({
   };
 
   const handleSaveProfile = () => {
-    const cleanName = nameInput.trim() || 'Student Member';
     const cleanMajor = majorInput.trim();
     const cleanGoal = goalInput.trim();
 
-    if (!cleanMajor || !cleanGoal) {
-      setErrorMsg('Please fill in your major and current study goal.');
+    if (!cleanMajor) {
+      setErrorMsg('Please fill in your major.');
       return;
     }
 
     onUpdateProfile({
-      studentName: cleanName,
       jurusan: cleanMajor,
       courses: parseTagList(coursesInput),
       interests: parseTagList(interestsInput),
       goal: cleanGoal,
     });
-    setNameInput(cleanName);
     setErrorMsg('');
-    showSavedNotice('Profile & academic preferences saved locally.');
+    showSavedNotice('Profile & academic preferences saved and synced.');
   };
 
   const handleConfirmReset = () => {
@@ -130,27 +124,29 @@ export function ManageProfileScreen({
 
           <Text style={styles.screenTitle}>Manage Profile</Text>
           <Text style={styles.screenSubtitle}>
-            Update your username, major, courses, interests & study goal
+            View your unique username and update your major, courses, interests
+            & study goal
           </Text>
 
-          {/* Profile Identity */}
+          {/* Account / Profile Identity */}
           <SectionCard style={styles.card}>
-            <Text style={styles.sectionLabel}>IDENTITY</Text>
+            <View style={styles.accountHeaderRow}>
+              <Text style={styles.sectionLabel}>ACCOUNT</Text>
+              <View style={styles.lockedBadge}>
+                <Text style={styles.lockedBadgeText}>UNIQUE USERNAME</Text>
+              </View>
+            </View>
 
             <Text style={styles.fieldLabel}>Username</Text>
-            <TextInput
-              style={styles.input}
-              value={nameInput}
-              onChangeText={(text) => {
-                setNameInput(text);
-                if (errorMsg) setErrorMsg('');
-              }}
-              placeholder="Your username (defaults to Student Member)"
-              placeholderTextColor={COLORS.textMuted}
-            />
+            <View style={styles.lockedUsernameBox}>
+              <Text style={styles.lockedUsernameText}>
+                {profile.studentName}
+              </Text>
+              <Text style={styles.lockedSubLabel}>Locked</Text>
+            </View>
             <Text style={styles.helperText}>
-              Displayed on your Profile header, Live Study Room seat, and Peer
-              Q&A threads.
+              Your username is globally unique and locked to your profile so
+              nobody else can claim it.
             </Text>
           </SectionCard>
 
@@ -288,7 +284,7 @@ export function ManageProfileScreen({
             <Text style={styles.modalEyebrow}>LOCAL STORAGE</Text>
             <Text style={styles.modalTitle}>Reset Local Demo Data?</Text>
             <Text style={styles.modalBody}>
-              This resets rooms, Peer Q&A, and profile progress back to default
+              This resets rooms, Q&A, and profile progress back to default
               demo values and returns to the Studyble welcome screen.
             </Text>
             <View style={styles.modalActions}>
@@ -348,6 +344,47 @@ const styles = StyleSheet.create({
   },
   card: {
     gap: 10,
+  },
+  accountHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  lockedBadge: {
+    backgroundColor: COLORS.babyPink,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+  },
+  lockedBadgeText: {
+    fontSize: 9.5,
+    fontFamily: FONTS.extraBold,
+    letterSpacing: 0.6,
+    color: COLORS.maroon,
+  },
+  lockedUsernameBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: COLORS.cream,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  lockedUsernameText: {
+    fontSize: 15,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.maroon,
+  },
+  lockedSubLabel: {
+    fontSize: 11,
+    fontFamily: FONTS.bold,
+    color: COLORS.textMuted,
   },
   sectionLabel: {
     fontSize: 11.5,

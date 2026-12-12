@@ -14,12 +14,7 @@ import {
 import { SectionCard } from '../components/SectionCard';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
-import {
-  DAILY_VERIFIED_LIMIT_LOW_LEVEL,
-  PRIVATE_HELP_REWARD_POINTS,
-  QNA_VERIFIED_ANSWER_POINTS,
-  getPeerCooldownRemainingMs,
-} from '../utils/progression';
+import { getPeerCooldownRemainingMs } from '../utils/progression';
 
 interface PrivacySettingsScreenProps {
   profile: StudyProfileState;
@@ -63,8 +58,7 @@ export function PrivacySettingsScreen({
 
           <Text style={styles.screenTitle}>Privacy & Security</Text>
           <Text style={styles.screenSubtitle}>
-            Control your Ask private chat availability, camera defaults, and
-            local privacy rules
+            Manage your Ask private chat availability and peer help settings
           </Text>
 
           {/* Ask / Private Chat Availability Toggle */}
@@ -130,88 +124,6 @@ export function PrivacySettingsScreen({
                 </Text>
               </View>
             ) : null}
-          </SectionCard>
-
-          {/* Camera & Live Room Defaults */}
-          <SectionCard style={styles.card}>
-            <Text style={styles.sectionLabel}>CAMERA & LIVE ROOM DEFAULTS</Text>
-            <View style={styles.bulletList}>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Cameras OFF on Entry:</Text> Every
-                live study room starts in Avatar mode with cameras turned off by
-                default.
-              </Text>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Turn-On Confirmation Warning:</Text>{' '}
-                Whenever cameras are off, tapping Camera or Desk shows a
-                heads-up warning prompt (Cancel vs Turn On Camera) before
-                requesting permissions or opening the camera feed.
-              </Text>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Desk-Cam Privacy Mode:</Text> Camera
-                (Face) stays locked to the front lens, while Desk-Cam defaults
-                to the rear lens (pointing at your notes/desk) with a manual
-                front/back flip toggle. Turning on Share Screen automatically
-                unmounts any active camera.
-              </Text>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Instant Cleanup:</Text> Leaving a
-                live room or switching screens immediately stops and unmounts
-                active camera and screen-share views.
-              </Text>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Calm Atmosphere:</Text> Online
-                participant counts remain hidden across rooms to avoid pressure
-                or distraction.
-              </Text>
-            </View>
-          </SectionCard>
-
-          {/* Local AsyncStorage Persistence */}
-          <SectionCard style={styles.card}>
-            <Text style={styles.sectionLabel}>
-              LOCAL STORAGE (ASYNCSTORAGE)
-            </Text>
-            <Text style={styles.bodyText}>
-              Your username, major, courses, interests, Ask availability
-              preference, joined study rooms, Peer Q&A history, earned
-              specialist badges, ambient mixer levels, and anti-farming
-              cooldowns are stored locally on your device via AsyncStorage.
-            </Text>
-            <Text style={styles.bodyText}>
-              You can clear all stored demo data at any time from Manage Profile
-              → Reset Demo Data.
-            </Text>
-          </SectionCard>
-
-          {/* Anti-Farming Rules */}
-          <SectionCard style={styles.card}>
-            <Text style={styles.sectionLabel}>
-              ANTI-FARMING & FAIRNESS RULES
-            </Text>
-            <View style={styles.bulletList}>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>24-Hour Peer Cooldown:</Text>{' '}
-                Verified Private Chat help (+{PRIVATE_HELP_REWARD_POINTS} pts)
-                enforces a 24-hour cooldown per individual peer to prevent point
-                farming.
-              </Text>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Once-Per-Person Verification:</Text>{' '}
-                Each user can verify a specific answer (+
-                {QNA_VERIFIED_ANSWER_POINTS} pt) only once.
-              </Text>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Level 1–10 Daily Cap:</Text> Users
-                in Levels 1–10 can earn up to {DAILY_VERIFIED_LIMIT_LOW_LEVEL}{' '}
-                verified answers per calendar day.
-              </Text>
-              <Text style={styles.bulletItem}>
-                • <Text style={styles.bold}>Zero Timer Points:</Text> Pomodoro
-                focus and break timers are strictly for calm productivity and
-                award 0 points.
-              </Text>
-            </View>
           </SectionCard>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -310,25 +222,6 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.regular,
     color: COLORS.textMuted,
     lineHeight: 16,
-  },
-  bulletList: {
-    gap: 8,
-  },
-  bulletItem: {
-    fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: COLORS.textPrimary,
-    lineHeight: 19,
-  },
-  bold: {
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-  },
-  bodyText: {
-    fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: COLORS.textPrimary,
-    lineHeight: 19,
   },
   statusPill: {
     backgroundColor: COLORS.babyPink,

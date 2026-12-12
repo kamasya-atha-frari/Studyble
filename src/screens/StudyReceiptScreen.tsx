@@ -61,7 +61,7 @@ export function StudyReceiptScreen({
       `Major: ${profile.jurusan}`,
       `Role & Level: ${progression.rankTitle} (Level ${progression.level})`,
       `Completed Focus: ${profile.completedFocusMinutes} min (${profile.completedSessions} sessions)`,
-      `Joined Rooms: ${joinedRoomsCount} · Peer Q&A: ${questionsCount}`,
+      `Joined Rooms: ${joinedRoomsCount} · Q&A: ${questionsCount}`,
       `Current Goal: ${profile.goal}`,
       `Pro At Badges: ${badgesText}`,
       '------------------------------',
@@ -183,7 +183,7 @@ export function StudyReceiptScreen({
               <Text style={styles.kvValue}>{joinedRoomsCount}</Text>
             </View>
             <View style={styles.kvRow}>
-              <Text style={styles.kvLabel}>PEER Q&A THREADS</Text>
+              <Text style={styles.kvLabel}>Q&A THREADS</Text>
               <Text style={styles.kvValue}>{questionsCount}</Text>
             </View>
             <View style={styles.goalBlock}>
