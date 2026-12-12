@@ -41,6 +41,7 @@ interface RoomsScreenProps {
   isRunning: boolean;
   isAlarmFinished: boolean;
   onSetFocusMinutes: (minutes: number) => void;
+  onSetFocusDurationSeconds?: (totalSeconds: number) => void;
   onToggleTimer: () => void;
   onResetTimer: () => void;
 }
@@ -141,6 +142,7 @@ export function RoomsScreen({
   isRunning,
   isAlarmFinished,
   onSetFocusMinutes,
+  onSetFocusDurationSeconds,
   onToggleTimer,
   onResetTimer,
 }: RoomsScreenProps) {
@@ -649,6 +651,7 @@ export function RoomsScreen({
         isRunning={isRunning}
         isAlarmFinished={isAlarmFinished}
         onSetFocusMinutes={onSetFocusMinutes}
+        onSetFocusDurationSeconds={onSetFocusDurationSeconds}
         onToggleTimer={onToggleTimer}
         onResetTimer={onResetTimer}
         onClose={() => setClockSettingsOpen(false)}
