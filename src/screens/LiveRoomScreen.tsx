@@ -30,12 +30,19 @@ import { StudyParticipantCard } from '../components/StudyParticipantCard';
 import { isFirebaseConfigured } from '../services/firebaseConfig';
 import {
   LiveKitConnectionState,
+  LiveKitDiagnostics,
   LiveKitVideoSession,
   LiveRoomVideoTracksMap,
   connectLiveKitVideoRoom,
+  formatLiveKitDiagnostics,
   isLiveKitConfigured,
   isWebRTCRuntimeAvailable,
 } from '../services/liveKitVideo';
+import {
+  SyncedRoomMessage,
+  resolveRoomAnswerInFirebase,
+  subscribeToRoomMessages,
+} from '../services/liveRoomMessages';
 import {
   LivePresencePayload,
   LiveRoomPresenceSession,
@@ -46,11 +53,12 @@ import {
 } from '../services/liveRoomPresence';
 import {
   GENERAL_ROOM_ID,
-  STUDY_COMPANION_BOTS,
   VERIFIED_VOTE_THRESHOLD,
 } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
 import {
+  ActiveLiveAnswer,
+  ActiveLiveQuestion,
   AmbientMixerState,
   CameraPresenceMode,
   LiveMessageItem,
@@ -77,10 +85,24 @@ interface LiveRoomScreenProps {
   profile: StudyProfileState;
   deviceUserId: string;
   onLeaveRoom: (roomId: string) => void;
-  onSendLiveMessage: (roomId: string, text: string) => void;
+  onSendLiveMessage: (
+    roomId: string,
+    text: string,
+    onSyncError?: (errorMessage: string) => void
+  ) => void;
   onToggleLiveVote: (roomId: string, messageId: string) => void;
-  onSubmitLiveAnswer: (roomId: string, questionId: string, answerText: string) => void;
-  onVoteLiveAnswer: (roomId: string, answerId: string, choice: LiveVoteChoice) => void;
+  onSubmitLiveAnswer: (
+    roomId: string,
+    questionId: string,
+    answerText: string,
+    questionMeta?: ActiveLiveQuestion
+  ) => void;
+  onVoteLiveAnswer: (
+    roomId: string,
+    answerId: string,
+    choice: LiveVoteChoice,
+    questionId?: string
+  ) => void;
   onDismissLiveAnswer: (roomId: string) => void;
   onChangeStudyMode: (mode: StudyMode) => void;
   onUpdateGoal: (nextGoal: string) => void;
@@ -93,6 +115,7 @@ interface LiveRoomScreenProps {
   isAlarmFinished: boolean;
   isBreakOverlayActive: boolean;
   onSetFocusMinutes: (minutes: number) => void;
+  onSetFocusDurationSeconds?: (totalSeconds: number) => void;
   onToggleTimer: () => void;
   onResetTimer: () => void;
   onOpenBreakGame: () => void;
@@ -122,6 +145,7 @@ export function LiveRoomScreen({
   isAlarmFinished,
   isBreakOverlayActive,
   onSetFocusMinutes,
+  onSetFocusDurationSeconds,
   onToggleTimer,
   onResetTimer,
   onOpenBreakGame,
@@ -139,7 +163,6 @@ export function LiveRoomScreen({
   }, [profile.ambientMixer]);
 
   const [activeView, setActiveView] = useState<LiveViewTab>('grid');
-  const [emptyRoomDemo, setEmptyRoomDemo] = useState<boolean>(false);
   const [isSeated, setIsSeated] = useState<boolean>(true);
   const [isAppActive, setIsAppActive] = useState<boolean>(
     AppState.currentState === 'active'
@@ -147,6 +170,17 @@ export function LiveRoomScreen({
   const [liveParticipants, setLiveParticipants] = useState<StudyParticipant[]>(
     []
   );
+  const [remoteRoomMessages, setRemoteRoomMessages] = useState<
+    SyncedRoomMessage[]
+  >([]);
+  const [messagesSyncError, setMessagesSyncError] = useState<string>('');
+  const [dismissedQuestionIds, setDismissedQuestionIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [dismissedAnswerIds, setDismissedAnswerIds] = useState<
+    Record<string, boolean>
+  >({});
+  const enteredRoomAtMsRef = useRef<number>(Date.now());
   const [presenceState, setPresenceState] = useState<PresenceConnectionState>(
     isFirebaseConfigured() ? 'connecting' : 'unconfigured'
   );
@@ -157,16 +191,20 @@ export function LiveRoomScreen({
     isLiveKitConfigured() ? 'connecting' : 'unconfigured'
   );
   const [liveKitError, setLiveKitError] = useState<string>('');
+  const [liveKitDiagnostics, setLiveKitDiagnostics] =
+    useState<LiveKitDiagnostics>({
+      connectionState: isLiveKitConfigured() ? 'connecting' : 'unconfigured',
+      roomName: GENERAL_ROOM_ID,
+      remoteParticipantsCount: 0,
+      remoteVideoPubsCount: 0,
+      lastError: '',
+    });
   const [deskFacing, setDeskFacing] = useState<'front' | 'back'>('back');
   const [activeChatPeer, setActiveChatPeer] = useState<StudyParticipant | null>(
     null
   );
   const [mixerExpanded, setMixerExpanded] = useState<boolean>(false);
   const [clockSettingsOpen, setClockSettingsOpen] = useState<boolean>(false);
-  const [screenShareNotice, setScreenShareNotice] = useState<string>('');
-  const screenNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
-    null
-  );
 
   // Camera confirmation gate (OFF -> ON requires confirmation; Face <-> Desk seamless when ON)
   const [cameraConfirmed, setCameraConfirmed] = useState<boolean>(false);
@@ -254,22 +292,12 @@ export function LiveRoomScreen({
     if (!isFocused) {
       setCameraConfirmed(false);
       setPendingCameraMode(null);
-      setScreenShareNotice('');
       onChangeStudyMode('avatar');
     }
   }, [isFocused, onChangeStudyMode]);
 
   useEffect(() => {
-    return () => {
-      if (screenNoticeTimerRef.current !== null) {
-        clearTimeout(screenNoticeTimerRef.current);
-        screenNoticeTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  useEffect(() => {
-    if (profile.studyMode === 'avatar' || profile.studyMode === 'screen') {
+    if (profile.studyMode === 'avatar') {
       setCameraConfirmed(false);
       setPendingCameraMode(null);
     }
@@ -302,56 +330,24 @@ export function LiveRoomScreen({
   }, [profile.ambientMixer, isFocused, room?.id]);
 
   useEffect(() => {
-    setEmptyRoomDemo(false);
     setIsSeated(true);
     setActiveView('grid');
     setMixerExpanded(false);
     setClockSettingsOpen(false);
-    setScreenShareNotice('');
     setIsAnsweringLiveQ(false);
     setLiveAnswerDraft('');
     setLiveAnswerError('');
     setLiveParticipants([]);
+    setRemoteRoomMessages([]);
+    setMessagesSyncError('');
+    setDismissedQuestionIds({});
+    setDismissedAnswerIds({});
+    enteredRoomAtMsRef.current = Date.now();
     setPresenceError('');
     setVideoTracksByUserId({});
     setLiveKitError('');
     setDeskFacing('back');
   }, [room?.id]);
-
-  // Reset answer composer whenever the active live question is cleared or changes
-  const activeLiveQuestionId = room?.activeLiveQuestion?.id ?? null;
-  useEffect(() => {
-    if (!activeLiveQuestionId) {
-      setIsAnsweringLiveQ(false);
-      setLiveAnswerDraft('');
-      setLiveAnswerError('');
-    }
-  }, [activeLiveQuestionId]);
-
-  // Tick local 30-second countdown display for this room's active live answer
-  const activeAnswerVoteEnd =
-    room?.activeLiveAnswer?.status === 'voting'
-      ? room.activeLiveAnswer.voteEndsAtMs
-      : null;
-
-  useEffect(() => {
-    if (activeAnswerVoteEnd === null) {
-      setVoteSecondsLeft(0);
-      return;
-    }
-
-    const updateRemaining = () => {
-      const remaining = Math.max(
-        0,
-        Math.ceil((activeAnswerVoteEnd - Date.now()) / 1000)
-      );
-      setVoteSecondsLeft(remaining);
-    };
-
-    updateRemaining();
-    const intervalId = setInterval(updateRemaining, 250);
-    return () => clearInterval(intervalId);
-  }, [activeAnswerVoteEnd]);
 
   const isOnBreak = breakSecondsLeft !== null && breakSecondsLeft > 0;
   const isAlarmRinging = isAlarmFinished || secondsLeft === 0;
@@ -380,6 +376,108 @@ export function LiveRoomScreen({
     () => (room ? getSharedRoomId(room) : GENERAL_ROOM_ID),
     [room]
   );
+
+  // Derive active/recently-resolved Firebase-synced live answer so ALL peers (including the asker)
+  // see the floating LIVE ANSWER card and 30-second community vote in real time.
+  const resolvedFirebaseAnswer = useMemo<ActiveLiveAnswer | null>(() => {
+    if (!room) return null;
+    const candidate = remoteRoomMessages.find((msg) => {
+      if (!msg.answerText || !msg.liveAnswerStatus) return false;
+      const ansId = msg.answerId || `ans-${msg.id}`;
+      if (dismissedAnswerIds[ansId]) return false;
+      if (msg.liveAnswerStatus === 'voting') {
+        return true;
+      }
+      return (
+        (msg.answeredAtMs ?? msg.createdAtMs ?? 0) >=
+        enteredRoomAtMsRef.current - 60 * 1000
+      );
+    });
+    if (!candidate || !candidate.answerText) return null;
+    const ansId = candidate.answerId || `ans-${candidate.id}`;
+    return {
+      id: ansId,
+      roomId: room.id,
+      questionId: candidate.id,
+      questionText: candidate.text,
+      askerName: candidate.sender,
+      answererName: candidate.answererName || 'Peer',
+      answererIsSelf: candidate.answererId === deviceUserId,
+      text: candidate.answerText,
+      upVotes: candidate.upVotes ?? 0,
+      downVotes: candidate.downVotes ?? 0,
+      userVote: candidate.userAnswerVote ?? null,
+      voteEndsAtMs: candidate.voteEndsAtMs ?? 0,
+      status: candidate.liveAnswerStatus ?? 'accepted',
+      pointAwarded: false,
+      resolutionNote: candidate.resolutionNote,
+    };
+  }, [room, remoteRoomMessages, dismissedAnswerIds, deviceUserId]);
+
+  const activeDisplayedAnswer = useMemo<ActiveLiveAnswer | null>(() => {
+    if (resolvedFirebaseAnswer) {
+      if (
+        room?.activeLiveAnswer &&
+        room.activeLiveAnswer.questionId === resolvedFirebaseAnswer.questionId
+      ) {
+        return {
+          ...resolvedFirebaseAnswer,
+          pointAwarded: room.activeLiveAnswer.pointAwarded,
+          resolutionNote:
+            resolvedFirebaseAnswer.resolutionNote ??
+            room.activeLiveAnswer.resolutionNote,
+        };
+      }
+      return resolvedFirebaseAnswer;
+    }
+    return room?.activeLiveAnswer ?? null;
+  }, [resolvedFirebaseAnswer, room?.activeLiveAnswer]);
+
+  // Tick local 30-second countdown display and finalize expired Firebase votes cleanly
+  const activeAnswerVoteEnd =
+    activeDisplayedAnswer?.status === 'voting'
+      ? activeDisplayedAnswer.voteEndsAtMs
+      : null;
+
+  useEffect(() => {
+    if (activeAnswerVoteEnd === null || !activeDisplayedAnswer) {
+      setVoteSecondsLeft(0);
+      return;
+    }
+
+    let resolvedTriggered = false;
+    const updateRemaining = () => {
+      const remaining = Math.max(
+        0,
+        Math.ceil((activeAnswerVoteEnd - Date.now()) / 1000)
+      );
+      setVoteSecondsLeft(remaining);
+      if (remaining === 0 && !resolvedTriggered && resolvedFirebaseAnswer) {
+        resolvedTriggered = true;
+        const isAccepted =
+          resolvedFirebaseAnswer.upVotes > resolvedFirebaseAnswer.downVotes;
+        void resolveRoomAnswerInFirebase({
+          roomId: sharedRoomId,
+          messageId: resolvedFirebaseAnswer.questionId,
+          status: isAccepted ? 'accepted' : 'discarded',
+          upVotes: resolvedFirebaseAnswer.upVotes,
+          downVotes: resolvedFirebaseAnswer.downVotes,
+          resolutionNote: isAccepted
+            ? 'Accepted · Ready to use'
+            : 'Downvoted · Discarded (+0 pts)',
+        });
+      }
+    };
+
+    updateRemaining();
+    const intervalId = setInterval(updateRemaining, 250);
+    return () => clearInterval(intervalId);
+  }, [
+    activeAnswerVoteEnd,
+    activeDisplayedAnswer,
+    resolvedFirebaseAnswer,
+    sharedRoomId,
+  ]);
 
   const currentPresencePayload = useMemo<LivePresencePayload>(
     () => ({
@@ -474,6 +572,9 @@ export function LiveRoomScreen({
           }
         }
       },
+      onDiagnosticsChange: (diag) => {
+        setLiveKitDiagnostics(diag);
+      },
     });
 
     liveKitSessionRef.current = lkSession;
@@ -521,90 +622,170 @@ export function LiveRoomScreen({
   const firebaseEnabled = isFirebaseConfigured();
   const useLiveKitVideo = isLiveKitConfigured() && isWebRTCRuntimeAvailable();
 
-  const { displayedParticipants, topContributorIds, showingCompanionBots } =
-    useMemo(() => {
-      if (emptyRoomDemo) {
-        const botsWithOptionalUser = isSeated
-          ? [currentUserParticipant, ...STUDY_COMPANION_BOTS]
-          : STUDY_COMPANION_BOTS;
-        return {
-          displayedParticipants: botsWithOptionalUser,
-          topContributorIds: new Set<string>(),
-          showingCompanionBots: true,
-        };
-      }
+  const { displayedParticipants, topContributorIds } = useMemo(() => {
+    // Compute real active participants from Firebase RTDB (or local fallback if unconfigured)
+    let realParticipants: StudyParticipant[];
+    let topIds: Set<string>;
 
-      // Compute real active participants from Firebase RTDB (or local fallback if unconfigured)
-      let realParticipants: StudyParticipant[];
-      let topIds: Set<string>;
+    if (firebaseEnabled) {
+      const remotePeers = sortParticipantsByWeeklyContribution(
+        liveParticipants.filter((peer) => peer.id !== deviceUserId)
+      );
+      topIds = new Set(
+        remotePeers
+          .filter((peer) => peer.weeklyHelpfulCount > 0)
+          .slice(0, 2)
+          .map((peer) => peer.id)
+      );
+      realParticipants = isSeated
+        ? [currentUserParticipant, ...remotePeers]
+        : remotePeers;
+    } else {
+      const sortedPeers = sortParticipantsByWeeklyContribution(
+        room?.participants ?? []
+      );
+      topIds = new Set(
+        sortedPeers
+          .filter((peer) => peer.weeklyHelpfulCount > 0)
+          .slice(0, 2)
+          .map((peer) => peer.id)
+      );
+      realParticipants = isSeated
+        ? [currentUserParticipant, ...sortedPeers]
+        : sortedPeers;
+    }
 
-      if (firebaseEnabled) {
-        const remotePeers = sortParticipantsByWeeklyContribution(
-          liveParticipants.filter((peer) => peer.id !== deviceUserId)
-        );
-        topIds = new Set(
-          remotePeers
-            .filter((peer) => peer.weeklyHelpfulCount > 0)
-            .slice(0, 2)
-            .map((peer) => peer.id)
-        );
-        realParticipants = isSeated
-          ? [currentUserParticipant, ...remotePeers]
-          : remotePeers;
-      } else {
-        const sortedPeers = sortParticipantsByWeeklyContribution(
-          room?.participants ?? []
-        );
-        topIds = new Set(
-          sortedPeers
-            .filter((peer) => peer.weeklyHelpfulCount > 0)
-            .slice(0, 2)
-            .map((peer) => peer.id)
-        );
-        realParticipants = isSeated
-          ? [currentUserParticipant, ...sortedPeers]
-          : sortedPeers;
-      }
+    // Show 5 deterministic client-side ambient bots whenever realCount < 10;
+    // automatically hide all bots as soon as 10 or more real users are in the room.
+    // Bots are never written to Firebase RTDB.
+    const realCount = realParticipants.length;
+    const neededBots = getAmbientBotCountForRealUsers(realCount);
+    const ambientBots =
+      neededBots > 0 && room
+        ? getAmbientStudyBotsForRoom({
+            sharedRoomId,
+            roomTitle: room.title,
+            category: room.category,
+            majorName: room.majorName,
+            count: neededBots,
+          })
+        : [];
 
-      // Show 5 deterministic client-side ambient bots whenever realCount < 10;
-      // automatically hide all bots as soon as 10 or more real users are in the room.
-      // Bots are never written to Firebase RTDB.
-      const realCount = realParticipants.length;
-      const neededBots = getAmbientBotCountForRealUsers(realCount);
-      const ambientBots =
-        neededBots > 0 && room
-          ? getAmbientStudyBotsForRoom({
-              sharedRoomId,
-              roomTitle: room.title,
-              category: room.category,
-              majorName: room.majorName,
-              count: neededBots,
-            })
-          : [];
+    return {
+      displayedParticipants: [...realParticipants, ...ambientBots],
+      topContributorIds: topIds,
+    };
+  }, [
+    firebaseEnabled,
+    liveParticipants,
+    deviceUserId,
+    isSeated,
+    currentUserParticipant,
+    room,
+    sharedRoomId,
+  ]);
 
-      return {
-        displayedParticipants: [...realParticipants, ...ambientBots],
-        topContributorIds: topIds,
-        showingCompanionBots: false,
-      };
-    }, [
-      emptyRoomDemo,
-      firebaseEnabled,
-      liveParticipants,
-      deviceUserId,
-      isSeated,
-      currentUserParticipant,
-      room,
-      sharedRoomId,
-    ]);
+  // Subscribe in real time to Firebase RTDB room messages (`rooms/$sharedRoomId/messages`)
+  // so live questions broadcast by other peers immediately appear on this screen.
+  useEffect(() => {
+    if (!room || !isFocused || !isAppActive || !deviceUserId) {
+      return;
+    }
 
-  // Keep all public live questions ordered newest-first
+    const unsubscribe = subscribeToRoomMessages({
+      roomId: sharedRoomId,
+      currentUserId: deviceUserId,
+      onMessagesChange: (messages) => {
+        setRemoteRoomMessages(messages);
+      },
+      onError: (errMsg) => {
+        setMessagesSyncError(errMsg);
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [room?.id, sharedRoomId, isFocused, isAppActive, deviceUserId]);
+
+  // Merge real-time Firebase messages + local room messages for the Chat drawer/history
   const newestLiveMessages = useMemo<LiveMessageItem[]>(() => {
     if (!room) return [];
-    return [...room.messages]
-      .filter((msg) => msg.kind === 'question')
-      .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
-  }, [room]);
+    const byId = new Map<string, LiveMessageItem>();
+    for (const localMsg of room.messages) {
+      if (localMsg.kind === 'question') {
+        byId.set(localMsg.id, localMsg);
+      }
+    }
+    for (const remoteMsg of remoteRoomMessages) {
+      if (remoteMsg.kind !== 'question') continue;
+      const existing = byId.get(remoteMsg.id);
+      if (existing) {
+        byId.set(remoteMsg.id, {
+          ...existing,
+          senderId: remoteMsg.senderId ?? existing.senderId,
+          answerText: remoteMsg.answerText ?? existing.answerText,
+          answererName: remoteMsg.answererName ?? existing.answererName,
+          createdAt: remoteMsg.createdAt || existing.createdAt,
+        });
+      } else {
+        byId.set(remoteMsg.id, remoteMsg);
+      }
+    }
+    return Array.from(byId.values()).sort(
+      (a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+    );
+  }, [room, remoteRoomMessages]);
+
+  // Floating LIVE QUESTION popup ONLY appears for OTHER participants' unanswered questions
+  // (never on the sender's own screen: strictly excludes `senderId === deviceUserId`).
+  const incomingLiveQuestion = useMemo<ActiveLiveQuestion | null>(() => {
+    if (!room) return null;
+
+    const freshestPeerQuestion = remoteRoomMessages.find((msg) => {
+      if (msg.kind !== 'question') return false;
+      if (!msg.senderId || msg.senderId === deviceUserId) return false;
+      if (msg.answerText) return false;
+      if (dismissedQuestionIds[msg.id]) return false;
+      if ((msg.createdAtMs ?? 0) < enteredRoomAtMsRef.current - 60 * 1000) {
+        return false;
+      }
+      return true;
+    });
+
+    if (freshestPeerQuestion) {
+      return {
+        id: freshestPeerQuestion.id,
+        roomId: room.id,
+        askerId: freshestPeerQuestion.senderId,
+        askerName: freshestPeerQuestion.sender,
+        text: freshestPeerQuestion.text,
+        createdAt: freshestPeerQuestion.createdAt,
+      };
+    }
+
+    const localActive = room.activeLiveQuestion;
+    if (
+      localActive &&
+      localActive.askerId &&
+      localActive.askerId !== deviceUserId &&
+      !dismissedQuestionIds[localActive.id]
+    ) {
+      return localActive;
+    }
+
+    return null;
+  }, [room, remoteRoomMessages, deviceUserId, dismissedQuestionIds]);
+
+  // Reset answer composer whenever the visible incoming live question is cleared or changes
+  const activeIncomingQuestionId = incomingLiveQuestion?.id ?? null;
+  useEffect(() => {
+    if (!activeIncomingQuestionId) {
+      setIsAnsweringLiveQ(false);
+      setLiveAnswerDraft('');
+      setLiveAnswerError('');
+    }
+  }, [activeIncomingQuestionId]);
 
   if (!room) {
     return (
@@ -659,33 +840,8 @@ export function LiveRoomScreen({
       return;
     }
 
-    // Turning camera ON from OFF ('avatar' or 'screen') always shows confirmation gate first
+    // Turning camera ON from OFF ('avatar') always shows confirmation gate first
     setPendingCameraMode(targetMode);
-  };
-
-  const showTemporaryScreenNotice = (message: string) => {
-    if (screenNoticeTimerRef.current !== null) {
-      clearTimeout(screenNoticeTimerRef.current);
-      screenNoticeTimerRef.current = null;
-    }
-    setScreenShareNotice(message);
-    screenNoticeTimerRef.current = setTimeout(() => {
-      screenNoticeTimerRef.current = null;
-      setScreenShareNotice('');
-    }, 2600);
-  };
-
-  const handleToggleScreenShare = () => {
-    setMixerExpanded(false);
-    setPendingCameraMode(null);
-    setCameraConfirmed(false);
-    if (profile.studyMode === 'screen') {
-      onChangeStudyMode('avatar');
-      showTemporaryScreenNotice('Screen sharing stopped.');
-      return;
-    }
-    onChangeStudyMode('screen');
-    showTemporaryScreenNotice('Screen sharing started · Live in this room');
   };
 
   const handleConfirmCameraOn = () => {
@@ -710,21 +866,28 @@ export function LiveRoomScreen({
       return;
     }
 
-    onSendLiveMessage(room.id, clean);
+    setMessagesSyncError('');
+    onSendLiveMessage(room.id, clean, (errMsg) => {
+      setMessagesSyncError(errMsg);
+      if (Platform.OS !== 'web') {
+        Alert.alert('Live Chat Sync Error', errMsg);
+      }
+    });
     setMessageText('');
     setInputError('');
-    setActiveView('grid');
+    // Stay in the Chat drawer so the sender immediately sees their sent message at the top of the list
   };
 
   const handleSubmitAnswerBubble = () => {
-    const activeQ = room.activeLiveQuestion;
+    const activeQ = incomingLiveQuestion;
     if (!activeQ) return;
     const clean = liveAnswerDraft.trim();
     if (!clean) {
       setLiveAnswerError('Please write an answer before submitting.');
       return;
     }
-    onSubmitLiveAnswer(room.id, activeQ.id, clean);
+    setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
+    onSubmitLiveAnswer(room.id, activeQ.id, clean, activeQ);
     setIsAnsweringLiveQ(false);
     setLiveAnswerDraft('');
     setLiveAnswerError('');
@@ -737,7 +900,6 @@ export function LiveRoomScreen({
   const isChatOpen = activeView !== 'grid';
   const isFaceActive = isCameraOn && profile.studyMode === 'face';
   const isDeskActive = isCameraOn && profile.studyMode === 'desk';
-  const isScreenSharing = profile.studyMode === 'screen';
 
   // Diagnostic check: log whenever a Firebase remote peer reports isCameraOn=true
   // so we can immediately verify whether their identity matches an active LiveKit track.
@@ -784,6 +946,15 @@ export function LiveRoomScreen({
     return undefined;
   };
 
+  const liveKitDiagText = useMemo(
+    () =>
+      formatLiveKitDiagnostics({
+        ...liveKitDiagnostics,
+        roomName: liveKitDiagnostics.roomName || sharedRoomId,
+      }),
+    [liveKitDiagnostics, sharedRoomId]
+  );
+
   const renderParticipantTile = ({ item }: { item: StudyParticipant }) => {
     const cooldownMs = getPeerCooldownRemainingMs(
       profile.privateChatCooldowns,
@@ -802,6 +973,7 @@ export function LiveRoomScreen({
           isCameraConfirmed={item.isCurrentUser ? cameraConfirmed : undefined}
           useLiveKitVideo={item.isCurrentUser ? useLiveKitVideo : undefined}
           videoTrackRef={matchedTrackRef}
+          liveKitStatusText={liveKitDiagText}
           deskFacing={item.isCurrentUser ? deskFacing : undefined}
           onFlipDeskCamera={item.isCurrentUser ? handleFlipDeskCamera : undefined}
           onAskPrivateChat={(peer) => setActiveChatPeer(peer)}
@@ -894,7 +1066,7 @@ export function LiveRoomScreen({
               (isDiscarded
                 ? 'Downvoted · Discarded (+0 pts)'
                 : isAccepted
-                  ? 'Accepted · Archived in Peer Q&A'
+                  ? 'Accepted · Archived in Q&A'
                   : 'Open live question')}
           </Text>
           {!isDiscarded ? (
@@ -930,7 +1102,7 @@ export function LiveRoomScreen({
   };
 
   const hasFloatingLiveBubble = Boolean(
-    room.activeLiveQuestion || room.activeLiveAnswer
+    incomingLiveQuestion || activeDisplayedAnswer
   );
 
   return (
@@ -975,38 +1147,9 @@ export function LiveRoomScreen({
                 hasFloatingLiveBubble && styles.blurredStageContent,
               ]}
             >
-              {isScreenSharing ? (
-                <View style={styles.screenShareBanner}>
-                  <Text style={styles.screenShareBannerText} numberOfLines={1}>
-                    ● LIVE SCREEN SHARE · Sharing your screen in {room.title}
-                  </Text>
-                  <Pressable
-                    style={styles.screenShareStopBtn}
-                    onPress={handleToggleScreenShare}
-                    hitSlop={6}
-                    accessibilityRole="button"
-                    accessibilityLabel="Stop sharing screen"
-                  >
-                    <Text style={styles.screenShareStopBtnText}>Stop</Text>
-                  </Pressable>
-                </View>
-              ) : screenShareNotice ? (
-                <View style={styles.screenShareStoppedNotice}>
-                  <Text style={styles.screenShareStoppedText} numberOfLines={1}>
-                    {screenShareNotice}
-                  </Text>
-                </View>
-              ) : null}
-
               {activeView === 'grid' ? (
                 <View style={styles.gridStageCenter}>
-                  {showingCompanionBots ? (
-                    <View style={[styles.botBanner, { width: pageWidth }]}>
-                      <Text style={styles.botBannerTitle}>
-                        Quiet Room Mode · Companion bots at the table
-                      </Text>
-                    </View>
-                  ) : presenceState === 'unconfigured' ? (
+                  {presenceState === 'unconfigured' ? (
                     <View style={[styles.syncBanner, { width: pageWidth }]}>
                       <Text style={styles.syncBannerText}>
                         Room #{sharedRoomId} · Add Firebase credentials in .env to sync devices in real time
@@ -1016,6 +1159,12 @@ export function LiveRoomScreen({
                     <View style={[styles.syncBanner, { width: pageWidth }]}>
                       <Text style={styles.syncBannerText}>
                         Realtime sync reconnecting… {presenceError}
+                      </Text>
+                    </View>
+                  ) : messagesSyncError ? (
+                    <View style={[styles.syncBanner, { width: pageWidth }]}>
+                      <Text style={styles.syncBannerText}>
+                        Live chat sync error: {messagesSyncError}
                       </Text>
                     </View>
                   ) : liveKitState === 'error' && liveKitError ? (
@@ -1042,7 +1191,7 @@ export function LiveRoomScreen({
                     <FlatList
                       key={`grid-cols-${gridColumns}`}
                       data={displayedParticipants}
-                      extraData={`${profile.studyMode}-${profile.jurusan}-${cameraConfirmed}-${deskFacing}-${Object.entries(
+                      extraData={`${profile.studyMode}-${profile.jurusan}-${cameraConfirmed}-${deskFacing}-${liveKitDiagText}-${Object.entries(
                         videoTracksByUserId
                       )
                         .map(
@@ -1068,6 +1217,13 @@ export function LiveRoomScreen({
                 </View>
               ) : (
                 <View style={styles.flex}>
+                  {messagesSyncError ? (
+                    <View style={styles.syncBanner}>
+                      <Text style={styles.syncBannerText}>
+                        Live chat sync error: {messagesSyncError}
+                      </Text>
+                    </View>
+                  ) : null}
                   <FlatList
                     data={newestLiveMessages}
                     keyExtractor={(item) => item.id}
@@ -1149,15 +1305,15 @@ export function LiveRoomScreen({
                 pointerEvents="auto"
               >
                 <View style={styles.floatingCardStack}>
-                  {/* Floating Question Card (room-scoped until answered) */}
-                  {room.activeLiveQuestion ? (
+                  {/* Floating Question Card (shown ONLY for other peers' unanswered questions) */}
+                  {incomingLiveQuestion ? (
                     <View style={styles.floatingCard}>
                       <View style={styles.liveBubbleTopRow}>
                         <Text
                           style={styles.liveQuestionEyebrow}
                           numberOfLines={1}
                         >
-                          LIVE QUESTION · {room.activeLiveQuestion.askerName}
+                          LIVE QUESTION · {incomingLiveQuestion.askerName}
                         </Text>
                         {!isAnsweringLiveQ ? (
                           <Pressable
@@ -1188,7 +1344,7 @@ export function LiveRoomScreen({
                       </View>
 
                       <Text style={styles.liveQuestionText}>
-                        {room.activeLiveQuestion.text}
+                        {incomingLiveQuestion.text}
                       </Text>
 
                       {isAnsweringLiveQ ? (
@@ -1230,14 +1386,14 @@ export function LiveRoomScreen({
                     </View>
                   ) : null}
 
-                  {/* Floating Answer Card + 30-Second Community Vote (unified card style) */}
-                  {room.activeLiveAnswer ? (
+                  {/* Floating Answer Card + 30-Second Community Vote (synced across all devices) */}
+                  {activeDisplayedAnswer ? (
                     <View
                       style={[
                         styles.floatingCard,
-                        room.activeLiveAnswer.status === 'accepted' &&
+                        activeDisplayedAnswer.status === 'accepted' &&
                         styles.floatingCardAccepted,
-                        room.activeLiveAnswer.status === 'discarded' &&
+                        activeDisplayedAnswer.status === 'discarded' &&
                         styles.floatingCardDiscarded,
                       ]}
                     >
@@ -1245,15 +1401,15 @@ export function LiveRoomScreen({
                         <Text
                           style={[
                             styles.liveAnswerEyebrow,
-                            room.activeLiveAnswer.status === 'discarded' &&
+                            activeDisplayedAnswer.status === 'discarded' &&
                             styles.discardedMutedText,
                           ]}
                           numberOfLines={1}
                         >
-                          LIVE ANSWER · {room.activeLiveAnswer.answererName}
+                          LIVE ANSWER · {activeDisplayedAnswer.answererName}
                         </Text>
 
-                        {room.activeLiveAnswer.status === 'voting' ? (
+                        {activeDisplayedAnswer.status === 'voting' ? (
                           <View style={styles.voteTimerPill}>
                             <Text style={styles.voteTimerText}>
                               ⏱ {voteSecondsLeft}s
@@ -1262,7 +1418,13 @@ export function LiveRoomScreen({
                         ) : (
                           <Pressable
                             style={styles.dismissBubbleBtn}
-                            onPress={() => onDismissLiveAnswer(room.id)}
+                            onPress={() => {
+                              setDismissedAnswerIds((prev) => ({
+                                ...prev,
+                                [activeDisplayedAnswer.id]: true,
+                              }));
+                              onDismissLiveAnswer(room.id);
+                            }}
                             hitSlop={6}
                             accessibilityRole="button"
                             accessibilityLabel="Close answer card"
@@ -1276,20 +1438,20 @@ export function LiveRoomScreen({
                         style={styles.liveAnswerQuestionRef}
                         numberOfLines={2}
                       >
-                        Question: {room.activeLiveAnswer.questionText}
+                        Question: {activeDisplayedAnswer.questionText}
                       </Text>
 
                       <Text
                         style={[
                           styles.liveAnswerText,
-                          room.activeLiveAnswer.status === 'discarded' &&
+                          activeDisplayedAnswer.status === 'discarded' &&
                           styles.discardedMutedText,
                         ]}
                       >
-                        {room.activeLiveAnswer.text}
+                        {activeDisplayedAnswer.text}
                       </Text>
 
-                      {room.activeLiveAnswer.status === 'voting' ? (
+                      {activeDisplayedAnswer.status === 'voting' ? (
                         <>
                           <Text style={styles.floatingHintText}>
                             Vote within {voteSecondsLeft}s — more upvotes accepts this answer (+1 pt).
@@ -1298,50 +1460,52 @@ export function LiveRoomScreen({
                             <Pressable
                               style={[
                                 styles.voteChoiceBtn,
-                                room.activeLiveAnswer.userVote === 'up' &&
+                                activeDisplayedAnswer.userVote === 'up' &&
                                 styles.voteChoiceUpActive,
                               ]}
                               onPress={() =>
                                 onVoteLiveAnswer(
                                   room.id,
-                                  room.activeLiveAnswer!.id,
-                                  'up'
+                                  activeDisplayedAnswer.id,
+                                  'up',
+                                  activeDisplayedAnswer.questionId
                                 )
                               }
                             >
                               <Text
                                 style={[
                                   styles.voteChoiceText,
-                                  room.activeLiveAnswer.userVote === 'up' &&
+                                  activeDisplayedAnswer.userVote === 'up' &&
                                   styles.voteChoiceTextActive,
                                 ]}
                               >
-                                ▲ Upvote ({room.activeLiveAnswer.upVotes})
+                                ▲ Upvote ({activeDisplayedAnswer.upVotes})
                               </Text>
                             </Pressable>
 
                             <Pressable
                               style={[
                                 styles.voteChoiceBtn,
-                                room.activeLiveAnswer.userVote === 'down' &&
+                                activeDisplayedAnswer.userVote === 'down' &&
                                 styles.voteChoiceDownActive,
                               ]}
                               onPress={() =>
                                 onVoteLiveAnswer(
                                   room.id,
-                                  room.activeLiveAnswer!.id,
-                                  'down'
+                                  activeDisplayedAnswer.id,
+                                  'down',
+                                  activeDisplayedAnswer.questionId
                                 )
                               }
                             >
                               <Text
                                 style={[
                                   styles.voteChoiceText,
-                                  room.activeLiveAnswer.userVote === 'down' &&
+                                  activeDisplayedAnswer.userVote === 'down' &&
                                   styles.voteChoiceTextActive,
                                 ]}
                               >
-                                ▼ Downvote ({room.activeLiveAnswer.downVotes})
+                                ▼ Downvote ({activeDisplayedAnswer.downVotes})
                               </Text>
                             </Pressable>
                           </View>
@@ -1350,25 +1514,25 @@ export function LiveRoomScreen({
                         <View
                           style={[
                             styles.resolutionBanner,
-                            room.activeLiveAnswer.status === 'discarded' &&
+                            activeDisplayedAnswer.status === 'discarded' &&
                             styles.resolutionBannerDiscarded,
                           ]}
                         >
                           <Text
                             style={[
                               styles.resolutionText,
-                              room.activeLiveAnswer.status === 'discarded' &&
+                              activeDisplayedAnswer.status === 'discarded' &&
                               styles.resolutionTextDiscarded,
                             ]}
                           >
-                            {room.activeLiveAnswer.resolutionNote ??
-                              (room.activeLiveAnswer.status === 'accepted'
+                            {activeDisplayedAnswer.resolutionNote ??
+                              (activeDisplayedAnswer.status === 'accepted'
                                 ? 'Accepted · Ready to use (+1 pt)'
                                 : 'Downvoted · Discarded (+0 pts)')}
                           </Text>
                           <Text style={styles.resolutionTally}>
-                            ▲ {room.activeLiveAnswer.upVotes} · ▼{' '}
-                            {room.activeLiveAnswer.downVotes}
+                            ▲ {activeDisplayedAnswer.upVotes} · ▼{' '}
+                            {activeDisplayedAnswer.downVotes}
                           </Text>
                         </View>
                       )}
@@ -1391,7 +1555,7 @@ export function LiveRoomScreen({
             </View>
           ) : null}
 
-          {/* Compact Centered Bottom Tools Bar: Camera, Desk, Share Screen, Ambient, Quiet, Chat */}
+          {/* Compact Centered Bottom Tools Bar: Camera, Desk, Ambient, Chat */}
           <View style={styles.bottomDock}>
             {/* 1. Camera (Front Face) */}
             <Pressable
@@ -1435,34 +1599,7 @@ export function LiveRoomScreen({
               </Text>
             </Pressable>
 
-            {/* 3. Share Screen */}
-            <Pressable
-              style={[
-                styles.dockItem,
-                isScreenSharing && styles.dockItemScreenActive,
-              ]}
-              onPress={handleToggleScreenShare}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isScreenSharing }}
-              accessibilityLabel={
-                isScreenSharing ? 'Stop sharing screen' : 'Share screen'
-              }
-            >
-              <Text style={styles.dockIcon}>
-                {isScreenSharing ? '🔴' : '🖥️'}
-              </Text>
-              <Text
-                style={[
-                  styles.dockLabel,
-                  isScreenSharing && styles.dockLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                {isScreenSharing ? 'Stop Share' : 'Screen'}
-              </Text>
-            </Pressable>
-
-            {/* 4. Ambient Sound Mixer */}
+            {/* 3. Ambient Sound Mixer */}
             <Pressable
               style={[
                 styles.dockItem,
@@ -1484,26 +1621,7 @@ export function LiveRoomScreen({
               </Text>
             </Pressable>
 
-            {/* 5. Quiet / Companion Bots */}
-            <Pressable
-              style={[styles.dockItem, emptyRoomDemo && styles.dockItemActive]}
-              onPress={() => setEmptyRoomDemo((prev) => !prev)}
-              accessibilityRole="button"
-              accessibilityLabel="Toggle Quiet or Empty Room Demo"
-            >
-              <Text style={styles.dockIcon}>🌙</Text>
-              <Text
-                style={[
-                  styles.dockLabel,
-                  emptyRoomDemo && styles.dockLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                Quiet
-              </Text>
-            </Pressable>
-
-            {/* 6. Live Questions Chat */}
+            {/* 4. Live Questions Chat */}
             <Pressable
               style={[styles.dockItem, isChatOpen && styles.dockItemActive]}
               onPress={() => {
@@ -1574,6 +1692,7 @@ export function LiveRoomScreen({
         isRunning={isRunning}
         isAlarmFinished={isAlarmFinished}
         onSetFocusMinutes={onSetFocusMinutes}
+        onSetFocusDurationSeconds={onSetFocusDurationSeconds}
         onToggleTimer={onToggleTimer}
         onResetTimer={onResetTimer}
         onClose={() => setClockSettingsOpen(false)}
@@ -1904,21 +2023,6 @@ const styles = StyleSheet.create({
   gridFrame: {
     flex: 1,
   },
-  botBanner: {
-    backgroundColor: COLORS.babyPinkSoft,
-    borderWidth: 1,
-    borderColor: COLORS.babyPinkBorder,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginBottom: 6,
-  },
-  botBannerTitle: {
-    fontSize: 11,
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
-    textAlign: 'center',
-  },
   syncBanner: {
     backgroundColor: COLORS.butterYellowSoft,
     borderWidth: 1,
@@ -2234,76 +2338,29 @@ const styles = StyleSheet.create({
   bottomDock: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     alignSelf: 'center',
-    maxWidth: '100%',
-    gap: 4,
+    width: '100%',
+    maxWidth: 420,
+    gap: 6,
     backgroundColor: COLORS.navy,
     borderRadius: 18,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
     paddingVertical: 6,
   },
   dockItem: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 1,
-    minWidth: 48,
-    paddingVertical: 5,
-    paddingHorizontal: 7,
+    minWidth: 52,
+    paddingVertical: 6,
+    paddingHorizontal: 6,
     borderRadius: 12,
     backgroundColor: COLORS.navySoft,
     gap: 2,
   },
   dockItemActive: {
     backgroundColor: COLORS.butterYellow,
-  },
-  dockItemScreenActive: {
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-  },
-  screenShareBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: COLORS.maroon,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellow,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    marginBottom: 6,
-  },
-  screenShareBannerText: {
-    flex: 1,
-    fontSize: 11,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.babyPink,
-  },
-  screenShareStopBtn: {
-    backgroundColor: COLORS.butterYellow,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  screenShareStopBtnText: {
-    fontSize: 10.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
-  },
-  screenShareStoppedNotice: {
-    alignSelf: 'center',
-    backgroundColor: COLORS.maroon,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    marginBottom: 6,
-  },
-  screenShareStoppedText: {
-    fontSize: 11,
-    fontFamily: FONTS.bold,
-    color: COLORS.babyPink,
   },
   dockIcon: {
     fontSize: 13.5,

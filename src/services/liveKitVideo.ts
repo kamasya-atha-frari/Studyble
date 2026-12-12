@@ -29,6 +29,18 @@ export type LiveKitConnectionState =
 
 export type LiveRoomVideoTracksMap = Record<string, LiveKitVideoTrackRef>;
 
+export interface LiveKitDiagnostics {
+  connectionState: LiveKitConnectionState;
+  roomName: string;
+  remoteParticipantsCount: number;
+  remoteVideoPubsCount: number;
+  lastError: string;
+}
+
+export function formatLiveKitDiagnostics(diag: LiveKitDiagnostics): string {
+  return `LK:${diag.connectionState} | room:${diag.roomName} | peers:${diag.remoteParticipantsCount} | pubs:${diag.remoteVideoPubsCount} | err:${diag.lastError || 'none'}`;
+}
+
 export interface LiveKitVideoSession {
   roomName: string;
   setCameraState: (
@@ -338,13 +350,9 @@ function collectActiveCameraTracks(room: Room): LiveRoomVideoTracksMap {
       Track.Source.Camera
     );
     if (!pub || !pub.track || pub.isMuted) {
-      // Fallback: inspect all videoTrackPublications (handles late-attached tracks or non-Camera sources)
+      // Fallback: inspect all videoTrackPublications (handles late-attached tracks)
       for (const candidate of participant.videoTrackPublications.values()) {
-        if (
-          candidate.track &&
-          !candidate.isMuted &&
-          candidate.source !== Track.Source.ScreenShare
-        ) {
+        if (candidate.track && !candidate.isMuted) {
           pub = candidate;
           break;
         }
@@ -372,11 +380,7 @@ function ensureSubscribedToRemoteParticipantVideos(
   roomName: string
 ): void {
   for (const pub of remote.videoTrackPublications.values()) {
-    if (
-      pub instanceof RemoteTrackPublication &&
-      pub.source !== Track.Source.ScreenShare &&
-      !pub.isSubscribed
-    ) {
+    if (pub instanceof RemoteTrackPublication && !pub.isSubscribed) {
       console.log(
         `[LiveKit] Subscribing to remote video track room=${roomName} identity=${remote.identity} trackSid=${pub.trackSid}`
       );
@@ -418,25 +422,12 @@ function logRemoteParticipantDiagnostics(
   );
 }
 
-function getNativeAudioSession():
-  | {
-      startAudioSession: () => Promise<void>;
-      stopAudioSession: () => Promise<void>;
-    }
-  | null {
-  if (Platform.OS === 'web') return null;
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require('@livekit/react-native') as {
-      AudioSession?: {
-        startAudioSession: () => Promise<void>;
-        stopAudioSession: () => Promise<void>;
-      };
-    };
-    return mod?.AudioSession ?? null;
-  } catch {
-    return null;
-  }
+function countRemoteVideoPublications(room: Room): number {
+  let count = 0;
+  room.remoteParticipants.forEach((remote) => {
+    count += remote.videoTrackPublications.size;
+  });
+  return count;
 }
 
 async function ensureCameraPermission(): Promise<boolean> {
@@ -468,15 +459,28 @@ export function connectLiveKitVideoRoom(params: {
     state: LiveKitConnectionState,
     errorMessage?: string
   ) => void;
+  onDiagnosticsChange?: (diagnostics: LiveKitDiagnostics) => void;
 }): LiveKitVideoSession {
-  const { roomName, identity, name, onTracksChange, onConnectionStateChange } =
-    params;
+  const {
+    roomName,
+    identity,
+    name,
+    onTracksChange,
+    onConnectionStateChange,
+    onDiagnosticsChange,
+  } = params;
 
   if (!isLiveKitConfigured()) {
-    const msg =
-      'LiveKit env vars missing (EXPO_PUBLIC_LIVEKIT_URL / API key & secret).';
+    const msg = 'missing-env';
     console.warn(`[LiveKit] ${msg}`);
     onConnectionStateChange?.('unconfigured', msg);
+    onDiagnosticsChange?.({
+      connectionState: 'unconfigured',
+      roomName,
+      remoteParticipantsCount: 0,
+      remoteVideoPubsCount: 0,
+      lastError: msg,
+    });
     return {
       roomName,
       setCameraState: async () => {},
@@ -485,10 +489,16 @@ export function connectLiveKitVideoRoom(params: {
   }
 
   if (!isWebRTCRuntimeAvailable()) {
-    const msg =
-      'Live video streaming requires an EAS build or web browser (Expo Go does not bundle WebRTC).';
+    const msg = 'no-webrtc';
     console.warn(`[LiveKit] ${msg}`);
     onConnectionStateChange?.('unsupported-runtime', msg);
+    onDiagnosticsChange?.({
+      connectionState: 'unsupported-runtime',
+      roomName,
+      remoteParticipantsCount: 0,
+      remoteVideoPubsCount: 0,
+      lastError: msg,
+    });
     return {
       roomName,
       setCameraState: async () => {},
@@ -498,10 +508,13 @@ export function connectLiveKitVideoRoom(params: {
 
   let disposed = false;
   let isConnected = false;
+  let currentState: LiveKitConnectionState = 'connecting';
+  let lastError = '';
   let pendingCameraMode: CameraPresenceMode = 'off';
   let pendingDeskFacing: 'front' | 'back' = 'back';
   let activeFacingMode: 'user' | 'environment' | null = null;
 
+  // Video-only study room (audio: false, never requests microphone permissions)
   // adaptiveStream: false ensures remote tracks immediately send video frames
   // without stalling on ViewPortDetector / FlatList measurements.
   const room = new Room({
@@ -511,6 +524,31 @@ export function connectLiveKitVideoRoom(params: {
       resolution: VideoPresets.h540.resolution,
     },
   });
+
+  const emitDiagnostics = () => {
+    if (disposed) return;
+    onDiagnosticsChange?.({
+      connectionState: currentState,
+      roomName,
+      remoteParticipantsCount: room.remoteParticipants.size,
+      remoteVideoPubsCount: countRemoteVideoPublications(room),
+      lastError,
+    });
+  };
+
+  const setConnState = (
+    nextState: LiveKitConnectionState,
+    errMsg = ''
+  ) => {
+    currentState = nextState;
+    if (errMsg) {
+      lastError = errMsg;
+    } else if (nextState === 'connected') {
+      lastError = '';
+    }
+    onConnectionStateChange?.(nextState, errMsg || undefined);
+    emitDiagnostics();
+  };
 
   const emitTracks = (reason?: string) => {
     if (disposed) return;
@@ -524,6 +562,7 @@ export function connectLiveKitVideoRoom(params: {
       )
     );
     onTracksChange(nextTracks);
+    emitDiagnostics();
   };
 
   const subscribeAllExistingRemoteVideos = () => {
@@ -536,7 +575,6 @@ export function connectLiveKitVideoRoom(params: {
     if (
       publication instanceof RemoteTrackPublication &&
       publication.kind === Track.Kind.Video &&
-      publication.source !== Track.Source.ScreenShare &&
       !publication.isSubscribed
     ) {
       try {
@@ -588,7 +626,7 @@ export function connectLiveKitVideoRoom(params: {
   });
   room.on(RoomEvent.Reconnected, () => {
     console.log(`[LiveKit] reconnected room=${roomName}`);
-    onConnectionStateChange?.('connected');
+    setConnState('connected');
     subscribeAllExistingRemoteVideos();
     emitTracks('Reconnected');
   });
@@ -596,13 +634,13 @@ export function connectLiveKitVideoRoom(params: {
     const msg =
       err instanceof Error ? err.message : 'Camera device failed to start.';
     console.error('[LiveKit] MediaDevicesError:', err);
-    onConnectionStateChange?.('error', msg);
+    setConnState('error', msg);
   });
   room.on(RoomEvent.ConnectionStateChanged, (state) => {
     console.log(`[LiveKit] state=${state} room=${roomName}`);
     if (state === ConnectionState.Connected) {
       isConnected = true;
-      onConnectionStateChange?.('connected');
+      setConnState('connected');
       subscribeAllExistingRemoteVideos();
       emitTracks('Connected');
     }
@@ -611,6 +649,7 @@ export function connectLiveKitVideoRoom(params: {
     isConnected = false;
     if (!disposed) {
       onTracksChange({});
+      emitDiagnostics();
     }
   });
 
@@ -632,10 +671,9 @@ export function connectLiveKitVideoRoom(params: {
 
       const granted = await ensureCameraPermission();
       if (!granted) {
-        const permMsg =
-          'Camera permission denied. Enable camera access in settings to stream live video.';
+        const permMsg = 'camera-permission-denied';
         console.warn('[LiveKit]', permMsg);
-        onConnectionStateChange?.('error', permMsg);
+        setConnState('error', permMsg);
         return;
       }
 
@@ -666,7 +704,7 @@ export function connectLiveKitVideoRoom(params: {
         }
       } else {
         console.log(
-          `[LiveKit] enabling camera track facingMode=${desiredFacing} room=${roomName}`
+          `[LiveKit] enabling camera track (video-only, no mic) facingMode=${desiredFacing} room=${roomName}`
         );
         await room.localParticipant.setCameraEnabled(true, {
           facingMode: desiredFacing,
@@ -675,26 +713,23 @@ export function connectLiveKitVideoRoom(params: {
         activeFacingMode = desiredFacing;
       }
 
-      onConnectionStateChange?.('connected');
+      setConnState('connected');
       emitTracks('camera-on');
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : 'Unable to start live camera.';
       console.error('[LiveKit] setCameraState error:', err);
-      onConnectionStateChange?.('error', msg);
+      setConnState('error', msg);
     }
   };
 
-  onConnectionStateChange?.('connecting');
+  setConnState('connecting');
   console.log(
     `[LiveKit] connecting to ${LIVEKIT_URL} room=${roomName} identity=${identity} platform=${Platform.OS}`
   );
 
   void (async () => {
     try {
-      const audioSession = getNativeAudioSession();
-      await audioSession?.startAudioSession().catch(() => {});
-
       const token = await fetchLiveKitToken({ roomName, identity, name });
       if (disposed) return;
 
@@ -708,7 +743,7 @@ export function connectLiveKitVideoRoom(params: {
       console.log(
         `[LiveKit] connected room=${roomName} localIdentity=${room.localParticipant.identity} remotePeers=${room.remoteParticipants.size}`
       );
-      onConnectionStateChange?.('connected');
+      setConnState('connected');
       // Immediately subscribe to & collect any already-published remote video tracks
       subscribeAllExistingRemoteVideos();
       emitTracks('initial-connect');
@@ -722,7 +757,7 @@ export function connectLiveKitVideoRoom(params: {
       const msg =
         err instanceof Error ? err.message : 'Live video connection failed.';
       console.error('[LiveKit] connect error:', err);
-      onConnectionStateChange?.('error', msg);
+      setConnState('error', msg);
     }
   })();
 
@@ -743,12 +778,6 @@ export function connectLiveKitVideoRoom(params: {
         await room.disconnect();
       } catch {
         // Ignore disconnect errors
-      }
-      try {
-        const audioSession = getNativeAudioSession();
-        await audioSession?.stopAudioSession();
-      } catch {
-        // Ignore audio session stop errors
       }
       onTracksChange({});
     },

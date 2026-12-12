@@ -18,6 +18,7 @@ interface StudyParticipantCardProps {
   isCameraConfirmed?: boolean;
   useLiveKitVideo?: boolean;
   videoTrackRef?: LiveKitVideoTrackRef;
+  liveKitStatusText?: string;
   deskFacing?: CameraType;
   onFlipDeskCamera?: () => void;
   onAskPrivateChat?: (participant: StudyParticipant) => void;
@@ -49,13 +50,6 @@ const STUDY_MODE_META: Record<
     pillBg: COLORS.maroon,
     pillText: COLORS.babyPink,
   },
-  screen: {
-    label: 'Screen',
-    icon: '🖥️',
-    stageBg: COLORS.maroon,
-    pillBg: COLORS.butterYellow,
-    pillText: COLORS.maroon,
-  },
 };
 
 export function StudyParticipantCard({
@@ -68,6 +62,7 @@ export function StudyParticipantCard({
   isCameraConfirmed = false,
   useLiveKitVideo = false,
   videoTrackRef,
+  liveKitStatusText,
   deskFacing: controlledDeskFacing,
   onFlipDeskCamera,
   onAskPrivateChat,
@@ -118,9 +113,6 @@ export function StudyParticipantCard({
     ? isLocalDeskActive
     : isRemoteCameraOn &&
       (participant.cameraMode === 'desk' || participant.studyMode === 'desk');
-  const isScreenSharing =
-    participant.studyMode === 'screen' &&
-    (!participant.isCurrentUser || isScreenFocused);
 
   // Reset internal desk lens default to rear camera whenever entering Desk mode
   useEffect(() => {
@@ -205,7 +197,7 @@ export function StudyParticipantCard({
   );
 
   const activeCameraFacing: CameraType = isLocalFaceActive ? 'front' : deskFacing;
-  const isDarkStageOverlay = hasLiveVideoFeed || isScreenSharing;
+  const isDarkStageOverlay = hasLiveVideoFeed;
   const canAskPeer = Boolean(
     !participant.isCurrentUser &&
       participant.privateChatEnabled &&
@@ -228,7 +220,7 @@ export function StudyParticipantCard({
         participant.isBot && styles.botCard,
       ]}
     >
-      {/* Clean Stage: Live WebRTC Video Track, Local CameraView fallback, Screen Share, or Avatar */}
+      {/* Clean Stage: Live WebRTC Video Track, Local CameraView fallback, or Avatar */}
       <View
         style={[
           styles.visualStage,
@@ -254,48 +246,6 @@ export function StudyParticipantCard({
             facing={activeCameraFacing}
             style={StyleSheet.absoluteFill}
           />
-        ) : isScreenSharing ? (
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              styles.screenShareStage,
-              compact && styles.screenShareStageCompact,
-            ]}
-          >
-            <View
-              style={[
-                styles.screenPreviewFrame,
-                compact && styles.screenPreviewFrameCompact,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.screenShareLiveTag,
-                  compact && styles.screenShareLiveTagCompact,
-                ]}
-                numberOfLines={1}
-              >
-                ● LIVE SCREEN SHARE
-              </Text>
-              <Text
-                style={[
-                  styles.screenShareIcon,
-                  compact && styles.screenShareIconCompact,
-                ]}
-              >
-                🖥️
-              </Text>
-              <Text
-                style={[
-                  styles.screenShareSub,
-                  compact && styles.screenShareSubCompact,
-                ]}
-                numberOfLines={1}
-              >
-                {roomTitle ?? participant.currentGoal}
-              </Text>
-            </View>
-          </View>
         ) : (
           <View
             style={[
@@ -328,9 +278,10 @@ export function StudyParticipantCard({
                   styles.videoConnectingHint,
                   compact && styles.videoConnectingHintCompact,
                 ]}
-                numberOfLines={1}
+                numberOfLines={4}
               >
-                {isLocalVideoStarting ? 'Starting cam…' : 'Connecting…'}
+                {liveKitStatusText ||
+                  (isLocalVideoStarting ? 'Starting cam…' : 'Connecting…')}
               </Text>
             ) : wantsLiveCamera ? (
               permissionBlocked ? (
@@ -390,10 +341,6 @@ export function StudyParticipantCard({
                 ? isFaceActive
                   ? '● Face'
                   : '● Desk'
-                : isScreenSharing
-                ? compact
-                  ? '● LIVE SCREEN'
-                  : '● LIVE SCREEN SHARE'
                 : compact
                 ? modeMeta.icon
                 : `${modeMeta.icon} ${modeMeta.label}`}
@@ -645,65 +592,6 @@ const styles = StyleSheet.create({
   visualStageCompact: {
     height: 126,
   },
-  screenShareStage: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingTop: 18,
-    paddingBottom: 28,
-    backgroundColor: COLORS.maroon,
-  },
-  screenShareStageCompact: {
-    paddingHorizontal: 5,
-    paddingTop: 16,
-    paddingBottom: 24,
-  },
-  screenPreviewFrame: {
-    width: '90%',
-    paddingVertical: 10,
-    paddingHorizontal: 8,
-    borderRadius: 10,
-    backgroundColor: COLORS.maroonSoft,
-    borderWidth: 1.5,
-    borderColor: COLORS.butterYellow,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-  },
-  screenPreviewFrameCompact: {
-    width: '94%',
-    paddingVertical: 5,
-    paddingHorizontal: 4,
-    borderRadius: 8,
-    gap: 1.5,
-  },
-  screenShareLiveTag: {
-    fontSize: 8.5,
-    fontFamily: FONTS.extraBold,
-    letterSpacing: 0.4,
-    color: COLORS.butterYellow,
-    textAlign: 'center',
-  },
-  screenShareLiveTagCompact: {
-    fontSize: 6.5,
-    letterSpacing: 0.2,
-  },
-  screenShareIcon: {
-    fontSize: 22,
-    fontFamily: FONTS.regular,
-  },
-  screenShareIconCompact: {
-    fontSize: 16,
-  },
-  screenShareSub: {
-    fontSize: 9.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.cream,
-    textAlign: 'center',
-  },
-  screenShareSubCompact: {
-    fontSize: 7,
-  },
   avatarCenterWrap: {
     justifyContent: 'center',
     alignItems: 'center',
@@ -745,20 +633,25 @@ const styles = StyleSheet.create({
   },
   videoConnectingHint: {
     marginTop: 4,
-    fontSize: 10,
+    maxWidth: '94%',
+    fontSize: 8.5,
+    lineHeight: 11,
     fontFamily: FONTS.bold,
     color: COLORS.maroon,
     backgroundColor: COLORS.butterYellow,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 8,
     overflow: 'hidden',
+    textAlign: 'center',
   },
   videoConnectingHintCompact: {
     marginTop: 2,
-    fontSize: 8.5,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
+    maxWidth: '96%',
+    fontSize: 7.5,
+    lineHeight: 9.5,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
   },
   stageTopOverlay: {
     flexDirection: 'row',

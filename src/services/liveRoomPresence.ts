@@ -154,8 +154,7 @@ function parseParticipantsSnapshot(
     const studyMode: StudyMode =
       rec.studyMode === 'avatar' ||
       rec.studyMode === 'face' ||
-      rec.studyMode === 'desk' ||
-      rec.studyMode === 'screen'
+      rec.studyMode === 'desk'
         ? rec.studyMode
         : 'avatar';
 

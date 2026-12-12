@@ -5,27 +5,26 @@ export const AMBIENT_BOT_COUNT = 5;
 export const BOT_HIDE_REAL_USER_THRESHOLD = 10;
 
 const BOT_PROFILES_POOL: ReadonlyArray<{
-  name: string;
   avatarEmoji: string;
   studyMode: StudyMode;
   level: number;
 }> = [
-  { name: 'Alya Pratiwi', avatarEmoji: '🦊', studyMode: 'desk', level: 6 },
-  { name: 'Raka Pratama', avatarEmoji: '🦉', studyMode: 'avatar', level: 5 },
-  { name: 'Nadia Putri', avatarEmoji: '🐻', studyMode: 'desk', level: 8 },
-  { name: 'Dimas Saputra', avatarEmoji: '🐱', studyMode: 'avatar', level: 4 },
-  { name: 'Hana Maulida', avatarEmoji: '🐰', studyMode: 'desk', level: 7 },
-  { name: 'Farhan Hakim', avatarEmoji: '🐼', studyMode: 'avatar', level: 3 },
-  { name: 'Citra Lestari', avatarEmoji: '🦋', studyMode: 'desk', level: 9 },
-  { name: 'Bima Wijaya', avatarEmoji: '🐨', studyMode: 'avatar', level: 5 },
-  { name: 'Salsa Ramadhani', avatarEmoji: '🐣', studyMode: 'desk', level: 6 },
-  { name: 'Kevin Santoso', avatarEmoji: '🦁', studyMode: 'avatar', level: 4 },
-  { name: 'Laras Permata', avatarEmoji: '🐢', studyMode: 'desk', level: 7 },
-  { name: 'Tariq Fauzan', avatarEmoji: '🐙', studyMode: 'avatar', level: 5 },
-  { name: 'Vina Anggraini', avatarEmoji: '🦊', studyMode: 'desk', level: 8 },
-  { name: 'Iqbal Nugroho', avatarEmoji: '🦉', studyMode: 'avatar', level: 3 },
-  { name: 'Yasmine Azzahra', avatarEmoji: '🐻', studyMode: 'desk', level: 6 },
-  { name: 'Galih Setiawan', avatarEmoji: '🐼', studyMode: 'avatar', level: 4 },
+  { avatarEmoji: '🦊', studyMode: 'desk', level: 6 },
+  { avatarEmoji: '🦉', studyMode: 'avatar', level: 5 },
+  { avatarEmoji: '🐻', studyMode: 'desk', level: 8 },
+  { avatarEmoji: '🐱', studyMode: 'avatar', level: 4 },
+  { avatarEmoji: '🐰', studyMode: 'desk', level: 7 },
+  { avatarEmoji: '🐼', studyMode: 'avatar', level: 3 },
+  { avatarEmoji: '🦋', studyMode: 'desk', level: 9 },
+  { avatarEmoji: '🐨', studyMode: 'avatar', level: 5 },
+  { avatarEmoji: '🐣', studyMode: 'desk', level: 6 },
+  { avatarEmoji: '🦁', studyMode: 'avatar', level: 4 },
+  { avatarEmoji: '🐢', studyMode: 'desk', level: 7 },
+  { avatarEmoji: '🐙', studyMode: 'avatar', level: 5 },
+  { avatarEmoji: '🦊', studyMode: 'desk', level: 8 },
+  { avatarEmoji: '🦉', studyMode: 'avatar', level: 3 },
+  { avatarEmoji: '🐻', studyMode: 'desk', level: 6 },
+  { avatarEmoji: '🐼', studyMode: 'avatar', level: 4 },
 ];
 
 const GENERAL_GOALS: ReadonlyArray<string> = [
@@ -176,7 +175,7 @@ export function getAmbientStudyBotsForRoom(params: {
 
     bots.push({
       id: `ambient-bot-${sharedRoomId}-${i + 1}`,
-      name: base.name,
+      name: `Study Companion ${i + 1}`,
       major: botMajor,
       studyMode: base.studyMode,
       level: base.level,
