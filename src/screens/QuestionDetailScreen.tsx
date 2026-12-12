@@ -46,7 +46,7 @@ export function QuestionDetailScreen({
       <SafeAreaView style={styles.safeArea}>
         <View style={styles.container}>
           <Pressable style={styles.backBtn} onPress={onBack}>
-            <Text style={styles.backText}>← Back to Peer Q&A</Text>
+            <Text style={styles.backText}>← Back to Q&A</Text>
           </Pressable>
           <EmptyStateBox
             title="Question not found"
@@ -97,7 +97,7 @@ export function QuestionDetailScreen({
       >
         <View style={styles.container}>
           <Pressable style={styles.backBtn} onPress={onBack}>
-            <Text style={styles.backText}>← Back to Peer Q&A</Text>
+            <Text style={styles.backText}>← Back to Q&A</Text>
           </Pressable>
 
           <SectionCard style={styles.mainCard}>
