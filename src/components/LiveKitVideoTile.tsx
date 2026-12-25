@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  LayoutChangeEvent,
   Platform,
   StyleProp,
   StyleSheet,
@@ -51,12 +52,13 @@ function getNativeVideoTrackComponent(): VideoTrackComponentType | null {
 /**
  * IMPORTANT: @livekit/react-native's VideoTrack spreads `{ ...style }` onto its
  * container <View>. Passing a StyleSheet numeric ID collapses to `{}` (0x0 black box).
- * Always pass a plain JS style object with explicit non-zero fill dimensions.
+ * Always pass a plain JS style object with explicit non-zero dimensions.
  */
-const PLAIN_NATIVE_VIDEO_STYLE: ViewStyle = {
+const DEFAULT_NATIVE_VIDEO_STYLE: ViewStyle = {
   flex: 1,
   width: '100%',
   height: '100%',
+  backgroundColor: 'transparent',
 };
 
 type WebAttachableTrack = {
@@ -123,8 +125,9 @@ function WebLiveKitVideoTile({
 /**
  * Cross-platform LiveKit WebRTC video renderer:
  * - On Web (`Platform.OS === 'web'`): mounts an HTML `<video>` element and attaches via `track.attach()`.
- * - On Android/iOS: mounts `@livekit/react-native`'s `<VideoTrack>` inside a non-zero container
- *   using a plain JS style object so Android/iOS `RTCView` never collapses to 0x0.
+ * - On Android/iOS: mounts `@livekit/react-native`'s `<VideoTrack>` inside a non-zero,
+ *   overflow-clipped container with explicit measured pixel dimensions and `zOrder={0}`
+ *   so Android's `SurfaceView` (`RTCView`) renders cleanly behind transparent overlays.
  */
 export function LiveKitVideoTile({
   trackRef,
@@ -133,6 +136,22 @@ export function LiveKitVideoTile({
   mirror = false,
   zOrder = 0,
 }: LiveKitVideoTileProps) {
+  const [measuredSize, setMeasuredSize] = useState<{
+    width: number;
+    height: number;
+  }>({ width: 0, height: 0 });
+
+  const nativeVideoStyle = useMemo<ViewStyle>(() => {
+    if (measuredSize.width > 0 && measuredSize.height > 0) {
+      return {
+        width: measuredSize.width,
+        height: measuredSize.height,
+        backgroundColor: 'transparent',
+      };
+    }
+    return DEFAULT_NATIVE_VIDEO_STYLE;
+  }, [measuredSize.width, measuredSize.height]);
+
   if (Platform.OS === 'web') {
     return (
       <WebLiveKitVideoTile
@@ -149,19 +168,34 @@ export function LiveKitVideoTile({
     return null;
   }
 
+  const handleLayout = (event: LayoutChangeEvent) => {
+    const w = Math.round(event.nativeEvent.layout.width);
+    const h = Math.round(event.nativeEvent.layout.height);
+    if (w > 0 && h > 0) {
+      setMeasuredSize((prev) =>
+        prev.width === w && prev.height === h ? prev : { width: w, height: h }
+      );
+    }
+  };
+
   const trackKey = `${trackRef.publication.trackSid || trackRef.participant.identity}-${
     mirror ? 'm' : 'n'
   }`;
 
   return (
-    <View style={[styles.container, style]} pointerEvents="none">
+    <View
+      style={[styles.container, style]}
+      collapsable={false}
+      onLayout={handleLayout}
+      pointerEvents="none"
+    >
       <NativeVideoTrack
         key={trackKey}
         trackRef={trackRef}
         objectFit={objectFit}
         mirror={mirror}
         zOrder={zOrder}
-        style={PLAIN_NATIVE_VIDEO_STYLE}
+        style={nativeVideoStyle}
       />
     </View>
   );
@@ -176,6 +210,7 @@ const styles = StyleSheet.create({
     left: 0,
     width: '100%',
     height: '100%',
+    backgroundColor: 'transparent',
     zIndex: 0,
     overflow: 'hidden',
   },

@@ -34,11 +34,14 @@ import {
   LiveKitVideoSession,
   LiveRoomVideoTracksMap,
   connectLiveKitVideoRoom,
+  ensureLiveKitCameraPermission,
   formatLiveKitDiagnostics,
   isLiveKitConfigured,
   isWebRTCRuntimeAvailable,
 } from '../services/liveKitVideo';
 import {
+  ALREADY_ANSWERED_ERROR,
+  LiveAnswerSubmitResult,
   SyncedRoomMessage,
   resolveRoomAnswerInFirebase,
   subscribeToRoomMessages,
@@ -96,7 +99,7 @@ interface LiveRoomScreenProps {
     questionId: string,
     answerText: string,
     questionMeta?: ActiveLiveQuestion
-  ) => void;
+  ) => Promise<LiveAnswerSubmitResult>;
   onVoteLiveAnswer: (
     roomId: string,
     answerId: string,
@@ -219,6 +222,15 @@ export function LiveRoomScreen({
   const [isAnsweringLiveQ, setIsAnsweringLiveQ] = useState<boolean>(false);
   const [liveAnswerDraft, setLiveAnswerDraft] = useState<string>('');
   const [liveAnswerError, setLiveAnswerError] = useState<string>('');
+  const [isSubmittingLiveAnswer, setIsSubmittingLiveAnswer] =
+    useState<boolean>(false);
+  const [answeringChatQuestionId, setAnsweringChatQuestionId] = useState<
+    string | null
+  >(null);
+  const [chatAnswerDraft, setChatAnswerDraft] = useState<string>('');
+  const [chatAnswerError, setChatAnswerError] = useState<string>('');
+  const [answerLockNotice, setAnswerLockNotice] = useState<string>('');
+  const answerLockTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [voteSecondsLeft, setVoteSecondsLeft] = useState<number>(0);
   const [stageBounds, setStageBounds] = useState<ContainerBounds>({
     width: Math.max(240, width - 16),
@@ -337,6 +349,11 @@ export function LiveRoomScreen({
     setIsAnsweringLiveQ(false);
     setLiveAnswerDraft('');
     setLiveAnswerError('');
+    setIsSubmittingLiveAnswer(false);
+    setAnsweringChatQuestionId(null);
+    setChatAnswerDraft('');
+    setChatAnswerError('');
+    setAnswerLockNotice('');
     setLiveParticipants([]);
     setRemoteRoomMessages([]);
     setMessagesSyncError('');
@@ -787,6 +804,41 @@ export function LiveRoomScreen({
     }
   }, [activeIncomingQuestionId]);
 
+  // Immediately close inline chat answer composer if another peer answers that question in real time
+  useEffect(() => {
+    if (!answeringChatQuestionId) return;
+    const matchedMsg = newestLiveMessages.find(
+      (m) => m.id === answeringChatQuestionId
+    );
+    if (matchedMsg?.answerText?.trim()) {
+      setAnsweringChatQuestionId(null);
+      setChatAnswerDraft('');
+      setChatAnswerError('');
+    }
+  }, [answeringChatQuestionId, newestLiveMessages]);
+
+  useEffect(() => {
+    return () => {
+      if (answerLockTimerRef.current) {
+        clearTimeout(answerLockTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showAnswerLockAlert = (message: string) => {
+    if (answerLockTimerRef.current) {
+      clearTimeout(answerLockTimerRef.current);
+    }
+    setAnswerLockNotice(message);
+    answerLockTimerRef.current = setTimeout(() => {
+      answerLockTimerRef.current = null;
+      setAnswerLockNotice('');
+    }, 4500);
+    if (Platform.OS !== 'web') {
+      Alert.alert('Question Already Answered', message);
+    }
+  };
+
   if (!room) {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -844,10 +896,29 @@ export function LiveRoomScreen({
     setPendingCameraMode(targetMode);
   };
 
-  const handleConfirmCameraOn = () => {
+  const handleConfirmCameraOn = async () => {
     if (!pendingCameraMode) return;
     const targetMode = pendingCameraMode;
     setPendingCameraMode(null);
+
+    // Ensure camera permission is explicitly granted on Android/iOS BEFORE enabling LiveKit camera
+    if (Platform.OS !== 'web') {
+      const perm = await ensureLiveKitCameraPermission();
+      if (!perm.granted) {
+        const msg =
+          perm.error ||
+          'Camera permission is required to turn on your live study camera.';
+        setLiveKitError(msg);
+        setLiveKitDiagnostics((prev) => ({
+          ...prev,
+          connectionState: 'error',
+          lastError: msg,
+        }));
+        Alert.alert('Camera Permission Required', msg);
+        return;
+      }
+    }
+
     if (targetMode === 'desk') {
       setDeskFacing('back');
     }
@@ -878,7 +949,8 @@ export function LiveRoomScreen({
     // Stay in the Chat drawer so the sender immediately sees their sent message at the top of the list
   };
 
-  const handleSubmitAnswerBubble = () => {
+  const handleSubmitAnswerBubble = async () => {
+    if (isSubmittingLiveAnswer) return;
     const activeQ = incomingLiveQuestion;
     if (!activeQ) return;
     const clean = liveAnswerDraft.trim();
@@ -886,11 +958,99 @@ export function LiveRoomScreen({
       setLiveAnswerError('Please write an answer before submitting.');
       return;
     }
-    setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
-    onSubmitLiveAnswer(room.id, activeQ.id, clean, activeQ);
-    setIsAnsweringLiveQ(false);
-    setLiveAnswerDraft('');
+
+    // Immediate real-time check before calling transaction
+    const existingRemote = remoteRoomMessages.find((m) => m.id === activeQ.id);
+    if (existingRemote?.answerText?.trim()) {
+      setIsAnsweringLiveQ(false);
+      setLiveAnswerDraft('');
+      setLiveAnswerError('');
+      setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
+      showAnswerLockAlert(ALREADY_ANSWERED_ERROR);
+      return;
+    }
+
+    setIsSubmittingLiveAnswer(true);
     setLiveAnswerError('');
+    try {
+      const result = await onSubmitLiveAnswer(
+        room.id,
+        activeQ.id,
+        clean,
+        activeQ
+      );
+      if (!result.ok) {
+        if (result.alreadyAnswered) {
+          setIsAnsweringLiveQ(false);
+          setLiveAnswerDraft('');
+          setLiveAnswerError('');
+          setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
+          showAnswerLockAlert(result.error || ALREADY_ANSWERED_ERROR);
+        } else {
+          setLiveAnswerError(
+            result.error || 'Could not submit your answer. Please try again.'
+          );
+        }
+        return;
+      }
+
+      setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
+      setIsAnsweringLiveQ(false);
+      setLiveAnswerDraft('');
+      setLiveAnswerError('');
+    } finally {
+      setIsSubmittingLiveAnswer(false);
+    }
+  };
+
+  const handleSubmitChatCardAnswer = async (item: LiveMessageItem) => {
+    if (isSubmittingLiveAnswer) return;
+    const clean = chatAnswerDraft.trim();
+    if (!clean) {
+      setChatAnswerError('Please write an answer before submitting.');
+      return;
+    }
+
+    if (item.answerText?.trim()) {
+      setAnsweringChatQuestionId(null);
+      setChatAnswerDraft('');
+      setChatAnswerError('');
+      showAnswerLockAlert(ALREADY_ANSWERED_ERROR);
+      return;
+    }
+
+    setIsSubmittingLiveAnswer(true);
+    setChatAnswerError('');
+    try {
+      const result = await onSubmitLiveAnswer(room.id, item.id, clean, {
+        id: item.id,
+        roomId: room.id,
+        askerId: item.senderId,
+        askerName: item.sender,
+        text: item.text,
+        createdAt: item.createdAt,
+      });
+
+      if (!result.ok) {
+        if (result.alreadyAnswered) {
+          setAnsweringChatQuestionId(null);
+          setChatAnswerDraft('');
+          setChatAnswerError('');
+          showAnswerLockAlert(result.error || ALREADY_ANSWERED_ERROR);
+        } else {
+          setChatAnswerError(
+            result.error || 'Could not submit your answer. Please try again.'
+          );
+        }
+        return;
+      }
+
+      setAnsweringChatQuestionId(null);
+      setChatAnswerDraft('');
+      setChatAnswerError('');
+    } finally {
+      setIsSubmittingLiveAnswer(false);
+    }
   };
 
   const displaySeconds =
@@ -985,12 +1145,17 @@ export function LiveRoomScreen({
 
   const renderMessageCard = ({ item }: { item: LiveMessageItem }) => {
     const isDiscarded = item.status === 'discarded';
+    const hasAnswer = Boolean(item.answerText && item.answerText.trim().length > 0);
     const isAccepted =
       !isDiscarded &&
       (item.status === 'accepted' ||
         item.verified ||
         item.votes >= VERIFIED_VOTE_THRESHOLD);
     const isVoteLocked = isAccepted && item.hasVoted;
+    const canAnswerInChat =
+      !hasAnswer && !isDiscarded && item.senderId !== deviceUserId;
+    const isComposingChatAnswer =
+      canAnswerInChat && answeringChatQuestionId === item.id;
 
     return (
       <SectionCard
@@ -1010,6 +1175,23 @@ export function LiveRoomScreen({
             >
               {item.sender}
             </Text>
+            {hasAnswer ? (
+              <View
+                style={[
+                  styles.answeredBadge,
+                  isDiscarded && styles.discardedBadge,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.answeredBadgeText,
+                    isDiscarded && styles.discardedBadgeText,
+                  ]}
+                >
+                  Answered
+                </Text>
+              </View>
+            ) : null}
             {isAccepted ? (
               <View style={styles.verifiedBadge}>
                 <Text style={styles.verifiedBadgeText}>✓ Accepted</Text>
@@ -1029,7 +1211,7 @@ export function LiveRoomScreen({
           {item.text}
         </Text>
 
-        {item.answerText ? (
+        {hasAnswer && item.answerText ? (
           <View
             style={[
               styles.answerBoxInCard,
@@ -1053,6 +1235,40 @@ export function LiveRoomScreen({
               {item.answerText}
             </Text>
           </View>
+        ) : isComposingChatAnswer ? (
+          <View style={styles.liveAnswerComposer}>
+            <View style={styles.liveAnswerInputRow}>
+              <TextInput
+                style={styles.liveAnswerInput}
+                value={chatAnswerDraft}
+                onChangeText={(text) => {
+                  setChatAnswerDraft(text);
+                  if (chatAnswerError) setChatAnswerError('');
+                }}
+                placeholder="Write the single answer for the group..."
+                placeholderTextColor={COLORS.textMuted}
+                editable={!isSubmittingLiveAnswer}
+                autoFocus
+                returnKeyType="send"
+                onSubmitEditing={() => void handleSubmitChatCardAnswer(item)}
+              />
+              <Pressable
+                style={[
+                  styles.liveAnswerSubmitBtn,
+                  isSubmittingLiveAnswer && styles.disabledBtn,
+                ]}
+                onPress={() => void handleSubmitChatCardAnswer(item)}
+                disabled={isSubmittingLiveAnswer}
+              >
+                <Text style={styles.liveAnswerSubmitText}>
+                  {isSubmittingLiveAnswer ? '...' : 'Submit'}
+                </Text>
+              </Pressable>
+            </View>
+            {chatAnswerError ? (
+              <Text style={styles.errorText}>{chatAnswerError}</Text>
+            ) : null}
+          </View>
         ) : null}
 
         <View style={styles.msgFooter}>
@@ -1067,35 +1283,69 @@ export function LiveRoomScreen({
                 ? 'Downvoted · Discarded (+0 pts)'
                 : isAccepted
                   ? 'Accepted · Archived in Q&A'
-                  : 'Open live question')}
+                  : hasAnswer
+                    ? 'Answered · Single-answer locked'
+                    : 'Open live question')}
           </Text>
-          {!isDiscarded ? (
-            <Pressable
-              style={[
-                styles.voteBtn,
-                item.hasVoted && styles.voteBtnActive,
-                isVoteLocked && styles.voteBtnLocked,
-              ]}
-              onPress={() => onToggleLiveVote(room.id, item.id)}
-              disabled={isVoteLocked}
-            >
-              <Text
-                style={[
-                  styles.voteText,
-                  item.hasVoted && styles.voteTextActive,
-                  isVoteLocked && styles.voteTextLocked,
-                ]}
+          <View style={styles.msgFooterActions}>
+            {canAnswerInChat ? (
+              <Pressable
+                style={
+                  isComposingChatAnswer
+                    ? styles.answerCancelBtn
+                    : styles.answerClaimBtn
+                }
+                onPress={() => {
+                  if (isComposingChatAnswer) {
+                    setAnsweringChatQuestionId(null);
+                    setChatAnswerDraft('');
+                    setChatAnswerError('');
+                  } else {
+                    setAnsweringChatQuestionId(item.id);
+                    setChatAnswerDraft('');
+                    setChatAnswerError('');
+                  }
+                }}
               >
-                {isVoteLocked
-                  ? `✓ Accepted (${item.votes})`
-                  : `▲ ${item.hasVoted ? 'Upvoted' : 'Upvote'} (${item.votes})`}
+                <Text
+                  style={
+                    isComposingChatAnswer
+                      ? styles.answerCancelBtnText
+                      : styles.answerClaimBtnText
+                  }
+                >
+                  {isComposingChatAnswer ? 'Cancel' : 'Answer'}
+                </Text>
+              </Pressable>
+            ) : null}
+            {!isDiscarded ? (
+              <Pressable
+                style={[
+                  styles.voteBtn,
+                  item.hasVoted && styles.voteBtnActive,
+                  isVoteLocked && styles.voteBtnLocked,
+                ]}
+                onPress={() => onToggleLiveVote(room.id, item.id)}
+                disabled={isVoteLocked}
+              >
+                <Text
+                  style={[
+                    styles.voteText,
+                    item.hasVoted && styles.voteTextActive,
+                    isVoteLocked && styles.voteTextLocked,
+                  ]}
+                >
+                  {isVoteLocked
+                    ? `✓ Accepted (${item.votes})`
+                    : `▲ ${item.hasVoted ? 'Upvoted' : 'Upvote'} (${item.votes})`}
+                </Text>
+              </Pressable>
+            ) : (
+              <Text style={styles.discardedTally}>
+                ▲ {item.upVotes ?? 0} · ▼ {item.downVotes ?? 0}
               </Text>
-            </Pressable>
-          ) : (
-            <Text style={styles.discardedTally}>
-              ▲ {item.upVotes ?? 0} · ▼ {item.downVotes ?? 0}
-            </Text>
-          )}
+            )}
+          </View>
         </View>
       </SectionCard>
     );
@@ -1141,6 +1391,13 @@ export function LiveRoomScreen({
 
           {/* Main Content Stage: Compact 4x4 Participant Grid OR Chat & Q&A */}
           <View style={styles.mainStage} onLayout={handleMainStageLayout}>
+            {answerLockNotice ? (
+              <View style={styles.answerLockNoticeBanner}>
+                <Text style={styles.answerLockNoticeText}>
+                  {answerLockNotice}
+                </Text>
+              </View>
+            ) : null}
             <View
               style={[
                 styles.flex,
@@ -1359,16 +1616,23 @@ export function LiveRoomScreen({
                               }}
                               placeholder="Write your answer for the group..."
                               placeholderTextColor={COLORS.textMuted}
+                              editable={!isSubmittingLiveAnswer}
                               autoFocus
                               returnKeyType="send"
-                              onSubmitEditing={handleSubmitAnswerBubble}
+                              onSubmitEditing={() =>
+                                void handleSubmitAnswerBubble()
+                              }
                             />
                             <Pressable
-                              style={styles.liveAnswerSubmitBtn}
-                              onPress={handleSubmitAnswerBubble}
+                              style={[
+                                styles.liveAnswerSubmitBtn,
+                                isSubmittingLiveAnswer && styles.disabledBtn,
+                              ]}
+                              onPress={() => void handleSubmitAnswerBubble()}
+                              disabled={isSubmittingLiveAnswer}
                             >
                               <Text style={styles.liveAnswerSubmitText}>
-                                Submit
+                                {isSubmittingLiveAnswer ? '...' : 'Submit'}
                               </Text>
                             </Pressable>
                           </View>
@@ -2130,6 +2394,41 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontFamily: FONTS.extraBold,
     color: '#4B5563',
+  },
+  answeredBadge: {
+    backgroundColor: COLORS.babyPink,
+    borderWidth: 1,
+    borderColor: COLORS.babyPinkBorder,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  answeredBadgeText: {
+    fontSize: 10,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.maroon,
+  },
+  msgFooterActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  disabledBtn: {
+    opacity: 0.6,
+  },
+  answerLockNoticeBanner: {
+    backgroundColor: COLORS.maroon,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
+    zIndex: 25,
+  },
+  answerLockNoticeText: {
+    fontSize: 12,
+    fontFamily: FONTS.bold,
+    color: COLORS.butterYellow,
+    textAlign: 'center',
   },
   answerBoxInCard: {
     backgroundColor: COLORS.surfaceSoft,

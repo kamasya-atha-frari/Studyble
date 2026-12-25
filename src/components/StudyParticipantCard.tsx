@@ -1,5 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import type { LiveKitVideoTrackRef } from '../services/liveKitVideo';
 import { COLORS, FONTS } from '../theme/tokens';
@@ -134,20 +141,21 @@ export function StudyParticipantCard({
   const isLocalVideoStarting = Boolean(
     wantsLiveCamera && useLiveKitVideo && !videoTrackRef
   );
-  // Only fall back to expo-camera local preview when LiveKit WebRTC is NOT active
-  // (e.g. Expo Go or unconfigured LiveKit), preventing hardware camera lock conflicts.
+  // NEVER mount expo-camera CameraView on Android or when LiveKit WebRTC is active,
+  // preventing Android Camera2 hardware lock conflicts and duplicate permission prompts.
+  const allowExpoCameraFallback = Platform.OS !== 'android' && !useLiveKitVideo;
   const canRenderLocalCameraPreview = Boolean(
     wantsLiveCamera &&
-      !useLiveKitVideo &&
+      allowExpoCameraFallback &&
       !canRenderLocalWebRTCVideo &&
       permission?.granted
   );
   const hasLiveVideoFeed =
     isRemoteCameraOn || canRenderLocalWebRTCVideo || canRenderLocalCameraPreview;
 
-  // Request camera permission only after the user confirms turning the camera ON
+  // Request expo-camera permission ONLY in fallback mode (never concurrently with LiveKit on Android)
   useEffect(() => {
-    if (!wantsLiveCamera) {
+    if (!wantsLiveCamera || !allowExpoCameraFallback) {
       hasAutoRequestedRef.current = false;
       return;
     }
@@ -160,7 +168,7 @@ export function StudyParticipantCard({
       hasAutoRequestedRef.current = true;
       void requestPermission().catch(() => {});
     }
-  }, [wantsLiveCamera, permission, requestPermission]);
+  }, [wantsLiveCamera, allowExpoCameraFallback, permission, requestPermission]);
 
   const handleFlipDeskCamera = () => {
     if (onFlipDeskCamera) {
@@ -657,11 +665,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    backgroundColor: 'transparent',
     paddingHorizontal: 7,
     paddingTop: 7,
     gap: 4,
     zIndex: 2,
-    elevation: 2,
   },
   stageTopOverlayCompact: {
     paddingHorizontal: 5,
@@ -756,7 +764,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     gap: 2,
     zIndex: 2,
-    elevation: 2,
   },
   stageBottomOverlayCompact: {
     paddingHorizontal: 5.5,

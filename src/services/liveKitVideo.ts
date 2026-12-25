@@ -430,19 +430,69 @@ function countRemoteVideoPublications(room: Room): number {
   return count;
 }
 
-async function ensureCameraPermission(): Promise<boolean> {
+let inFlightCameraPermission: Promise<{
+  granted: boolean;
+  error?: string;
+}> | null = null;
+
+function formatLiveKitError(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    const namePrefix =
+      err.name && err.name !== 'Error' ? `${err.name}: ` : '';
+    return `${namePrefix}${err.message || fallback}`.trim();
+  }
+  if (typeof err === 'string' && err.trim()) {
+    return err.trim();
+  }
+  if (err && typeof err === 'object') {
+    const rec = err as { name?: unknown; message?: unknown };
+    const name = typeof rec.name === 'string' ? rec.name : '';
+    const msg = typeof rec.message === 'string' ? rec.message : '';
+    if (name || msg) {
+      return [name, msg].filter(Boolean).join(': ');
+    }
+  }
+  return fallback;
+}
+
+export async function ensureLiveKitCameraPermission(): Promise<{
+  granted: boolean;
+  error?: string;
+}> {
   if (Platform.OS === 'web') {
-    return true;
+    return { granted: true };
   }
-  try {
-    const current = await Camera.getCameraPermissionsAsync();
-    if (current.granted) return true;
-    const requested = await Camera.requestCameraPermissionsAsync();
-    return Boolean(requested.granted);
-  } catch (err) {
-    console.warn('[LiveKit] Camera permission check error:', err);
-    return false;
+  if (inFlightCameraPermission) {
+    return inFlightCameraPermission;
   }
+
+  inFlightCameraPermission = (async () => {
+    try {
+      const current = await Camera.getCameraPermissionsAsync();
+      if (current.granted) {
+        return { granted: true };
+      }
+      const requested = await Camera.requestCameraPermissionsAsync();
+      if (requested.granted) {
+        return { granted: true };
+      }
+      return {
+        granted: false,
+        error:
+          requested.canAskAgain === false
+            ? 'Camera permission denied permanently. Enable Camera in Android App Settings.'
+            : 'Camera permission was not granted.',
+      };
+    } catch (err) {
+      const msg = formatLiveKitError(err, 'Camera permission check failed.');
+      console.warn('[LiveKit] Camera permission check error:', msg);
+      return { granted: false, error: msg };
+    } finally {
+      inFlightCameraPermission = null;
+    }
+  })();
+
+  return inFlightCameraPermission;
 }
 
 /**
@@ -669,10 +719,10 @@ export function connectLiveKitVideoRoom(params: {
         return;
       }
 
-      const granted = await ensureCameraPermission();
-      if (!granted) {
-        const permMsg = 'camera-permission-denied';
-        console.warn('[LiveKit]', permMsg);
+      const permResult = await ensureLiveKitCameraPermission();
+      if (!permResult.granted) {
+        const permMsg = permResult.error || 'camera-permission-denied';
+        console.error('[LiveKit] camera permission failed:', permMsg);
         setConnState('error', permMsg);
         return;
       }
@@ -694,17 +744,27 @@ export function connectLiveKitVideoRoom(params: {
       if (existingVideoTrack && !existingPub?.isMuted) {
         if (activeFacingMode !== desiredFacing) {
           console.log(
-            `[LiveKit] restarting camera track facingMode=${desiredFacing}`
+            `[LiveKit] switching camera track facingMode=${desiredFacing} platform=${Platform.OS}`
           );
-          await existingVideoTrack.restartTrack({
-            facingMode: desiredFacing,
-            resolution: VideoPresets.h540.resolution,
-          });
+          if (Platform.OS === 'web') {
+            await existingVideoTrack.restartTrack({
+              facingMode: desiredFacing,
+              resolution: VideoPresets.h540.resolution,
+            });
+          } else {
+            // On Android/iOS react-native-webrtc, disabling and re-enabling
+            // guarantees Camera2 switches cleanly between front ('user') and rear ('environment').
+            await room.localParticipant.setCameraEnabled(false);
+            await room.localParticipant.setCameraEnabled(true, {
+              facingMode: desiredFacing,
+              resolution: VideoPresets.h540.resolution,
+            });
+          }
           activeFacingMode = desiredFacing;
         }
       } else {
         console.log(
-          `[LiveKit] enabling camera track (video-only, no mic) facingMode=${desiredFacing} room=${roomName}`
+          `[LiveKit] enabling camera track (video-only, no mic) facingMode=${desiredFacing} room=${roomName} platform=${Platform.OS}`
         );
         await room.localParticipant.setCameraEnabled(true, {
           facingMode: desiredFacing,
@@ -716,10 +776,9 @@ export function connectLiveKitVideoRoom(params: {
       setConnState('connected');
       emitTracks('camera-on');
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : 'Unable to start live camera.';
-      console.error('[LiveKit] setCameraState error:', err);
-      setConnState('error', msg);
+      const msg = formatLiveKitError(err, 'Unable to start live camera.');
+      console.error('[LiveKit] setCameraState error:', msg, err);
+      setConnState('error', `cam: ${msg}`);
     }
   };
 
@@ -754,10 +813,9 @@ export function connectLiveKitVideoRoom(params: {
       }
     } catch (err) {
       if (disposed) return;
-      const msg =
-        err instanceof Error ? err.message : 'Live video connection failed.';
-      console.error('[LiveKit] connect error:', err);
-      setConnState('error', msg);
+      const msg = formatLiveKitError(err, 'Live video connection failed.');
+      console.error('[LiveKit] connect error:', msg, err);
+      setConnState('error', `connect: ${msg}`);
     }
   })();
 

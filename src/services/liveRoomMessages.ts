@@ -1,5 +1,6 @@
 import {
   DataSnapshot,
+  get,
   onValue,
   ref,
   runTransaction,
@@ -334,9 +335,39 @@ export async function sendRoomMessageToFirebase(params: {
   }
 }
 
+export const ALREADY_ANSWERED_ERROR =
+  'This question has already been answered by someone else.';
+
+export interface LiveAnswerSubmitResult {
+  ok: boolean;
+  alreadyAnswered?: boolean;
+  error?: string;
+}
+
+function recordAlreadyHasAnswer(rec: Record<string, unknown>): boolean {
+  if (typeof rec.answerText === 'string' && rec.answerText.trim().length > 0) {
+    return true;
+  }
+  if (typeof rec.answerId === 'string' && rec.answerId.trim().length > 0) {
+    return true;
+  }
+  if (rec.answer && typeof rec.answer === 'object') {
+    const nested = rec.answer as Record<string, unknown>;
+    if (typeof nested.text === 'string' && nested.text.trim().length > 0) {
+      return true;
+    }
+    if (typeof nested.id === 'string' && nested.id.trim().length > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Syncs an answer submission + 30-second voting deadline onto
- * `rooms/{sharedRoomId}/messages/{messageId}` so every device sees the answer & timer.
+ * Atomically submits the ONLY allowed answer + 30-second voting deadline onto
+ * `rooms/{sharedRoomId}/messages/{messageId}` via Firebase `runTransaction`.
+ * If another participant has already answered this question, aborts without
+ * overwriting and returns `{ ok: false, alreadyAnswered: true }`.
  */
 export async function submitRoomAnswerToFirebase(params: {
   roomId: string;
@@ -346,10 +377,14 @@ export async function submitRoomAnswerToFirebase(params: {
   answererId: string;
   answererName: string;
   voteEndsAtMs: number;
-}): Promise<void> {
-  if (!isFirebaseConfigured()) return;
+}): Promise<LiveAnswerSubmitResult> {
+  if (!isFirebaseConfigured()) {
+    return { ok: true };
+  }
   const db = getRealtimeDb();
-  if (!db) return;
+  if (!db) {
+    return { ok: true };
+  }
 
   const now = Date.now();
   const cleanAnswer = params.answerText.trim();
@@ -357,8 +392,25 @@ export async function submitRoomAnswerToFirebase(params: {
   const normalizedRoomId = normalizeMessageRoomId(params.roomId);
   const path = `rooms/${normalizedRoomId}/messages/${params.messageId}`;
   const messageRef = ref(db, path);
+
   try {
-    await update(messageRef, {
+    // Pre-fetch from server so we avoid RTDB's speculative-null abort pitfall
+    const preSnap = await get(messageRef);
+    const preVal = preSnap.exists() ? preSnap.val() : null;
+    const preRecord =
+      preVal && typeof preVal === 'object'
+        ? (preVal as Record<string, unknown>)
+        : null;
+
+    if (preRecord && recordAlreadyHasAnswer(preRecord)) {
+      return {
+        ok: false,
+        alreadyAnswered: true,
+        error: ALREADY_ANSWERED_ERROR,
+      };
+    }
+
+    const answerPayload = {
       answer: {
         id: params.answerId,
         text: cleanAnswer,
@@ -373,17 +425,71 @@ export async function submitRoomAnswerToFirebase(params: {
       answererName: cleanName,
       answeredAtMs: now,
       voteEndsAtMs: params.voteEndsAtMs,
-      status: 'voting',
+      status: 'voting' as const,
       upVotes: 0,
       downVotes: 0,
       answerVotes: null,
       resolutionNote: null,
+    };
+
+    let abortedAlreadyAnswered = false;
+    const txResult = await runTransaction(messageRef, (current) => {
+      const base =
+        current && typeof current === 'object'
+          ? (current as Record<string, unknown>)
+          : preRecord;
+
+      if (!base) {
+        // Question node does not exist on server yet — abort cleanly
+        return;
+      }
+
+      if (recordAlreadyHasAnswer(base)) {
+        abortedAlreadyAnswered = true;
+        return;
+      }
+
+      abortedAlreadyAnswered = false;
+      return {
+        ...base,
+        ...answerPayload,
+      };
     });
+
+    if (abortedAlreadyAnswered) {
+      return {
+        ok: false,
+        alreadyAnswered: true,
+        error: ALREADY_ANSWERED_ERROR,
+      };
+    }
+
+    if (!txResult.committed) {
+      // Re-check snapshot to distinguish an already-answered race from another failure
+      const postVal = txResult.snapshot?.val();
+      if (
+        postVal &&
+        typeof postVal === 'object' &&
+        recordAlreadyHasAnswer(postVal as Record<string, unknown>)
+      ) {
+        return {
+          ok: false,
+          alreadyAnswered: true,
+          error: ALREADY_ANSWERED_ERROR,
+        };
+      }
+      return {
+        ok: false,
+        error: 'Could not submit your answer. Please try again.',
+      };
+    }
+
+    console.log(`[LiveMessages] atomic single-answer lock claimed -> ${path}`);
+    return { ok: true };
   } catch (err) {
-    console.error(
-      '[LiveMessages] Failed to sync live answer:',
-      formatFirebaseMessageError(err, path)
-    );
+    const formatted = formatFirebaseMessageError(err, path);
+    console.error('[LiveMessages] Failed to sync live answer:', formatted);
+    return { ok: false, error: formatted };
   }
 }
 

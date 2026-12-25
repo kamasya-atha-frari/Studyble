@@ -51,6 +51,8 @@ import { QuestionDetailScreen } from './src/screens/QuestionDetailScreen';
 import { RoomsScreen } from './src/screens/RoomsScreen';
 import { StudyReceiptScreen } from './src/screens/StudyReceiptScreen';
 import {
+  ALREADY_ANSWERED_ERROR,
+  LiveAnswerSubmitResult,
   SyncedRoomMessage,
   resolveRoomAnswerInFirebase,
   sendRoomMessageToFirebase,
@@ -783,14 +785,16 @@ export default function App() {
   );
 
   const handleSubmitLiveAnswer = useCallback(
-    (
+    async (
       roomId: string,
       questionId: string,
       answerText: string,
       questionMeta?: ActiveLiveQuestion
-    ) => {
+    ): Promise<LiveAnswerSubmitResult> => {
       const clean = answerText.trim();
-      if (!clean) return;
+      if (!clean) {
+        return { ok: false, error: 'Please write an answer before submitting.' };
+      }
 
       const now = Date.now();
       const answerId = `ans-${now}`;
@@ -804,13 +808,25 @@ export default function App() {
           ? targetRoom.activeLiveQuestion
           : undefined;
       if (!targetRoom || !activeQSnapshot) {
-        return;
+        return { ok: false, error: 'Question is no longer available.' };
       }
 
-      // Sync the live answer + 30s vote deadline to Firebase RTDB so the asker & other peers see it in real time
+      // Fast local check: block immediately if this question already has an answer
+      const existingLocalMsg = targetRoom.messages.find(
+        (m) => m.id === questionId
+      );
+      if (existingLocalMsg?.answerText?.trim()) {
+        return {
+          ok: false,
+          alreadyAnswered: true,
+          error: ALREADY_ANSWERED_ERROR,
+        };
+      }
+
+      // Atomically claim the single-answer lock in Firebase RTDB BEFORE updating local state
       const sharedId = getSharedRoomId(targetRoom);
       const voteEndsAtMs = now + LIVE_ANSWER_VOTE_DURATION_MS;
-      void submitRoomAnswerToFirebase({
+      const firebaseResult = await submitRoomAnswerToFirebase({
         roomId: sharedId,
         messageId: questionId,
         answerId,
@@ -819,6 +835,10 @@ export default function App() {
         answererName,
         voteEndsAtMs,
       });
+
+      if (!firebaseResult.ok) {
+        return firebaseResult;
+      }
 
       setRooms((prev) => {
         const updated = prev.map((room) => {
@@ -837,7 +857,7 @@ export default function App() {
             upVotes: 0,
             downVotes: 0,
             userVote: null,
-            voteEndsAtMs: now + LIVE_ANSWER_VOTE_DURATION_MS,
+            voteEndsAtMs,
             status: 'voting',
             pointAwarded: false,
           };
@@ -942,6 +962,8 @@ export default function App() {
       } else {
         void publishGlobalQuestion(syncedLiveQuestion);
       }
+
+      return { ok: true };
     },
     []
   );
