@@ -87,23 +87,23 @@ interface DecorativeShapeSpec {
 const DECORATIVE_SHAPE_VARIANTS: ReadonlyArray<
   ReadonlyArray<DecorativeShapeSpec>
 > = [
-  [
-    { size: 92, top: -36, right: -22, variant: 'fill' },
-    { size: 54, bottom: -20, left: 104, variant: 'ring' },
-  ],
-  [
-    { size: 84, bottom: -32, right: 34, variant: 'ring' },
-    { size: 64, top: -24, right: -16, variant: 'fill' },
-  ],
-  [
-    { size: 78, top: -30, left: 96, variant: 'fill' },
-    { size: 72, bottom: -32, right: -18, variant: 'ring' },
-  ],
-  [
-    { size: 88, bottom: -34, right: -24, variant: 'fill' },
-    { size: 46, top: -12, right: 56, variant: 'ring' },
-  ],
-];
+    [
+      { size: 92, top: -36, right: -22, variant: 'fill' },
+      { size: 54, bottom: -20, left: 104, variant: 'ring' },
+    ],
+    [
+      { size: 84, bottom: -32, right: 34, variant: 'ring' },
+      { size: 64, top: -24, right: -16, variant: 'fill' },
+    ],
+    [
+      { size: 78, top: -30, left: 96, variant: 'fill' },
+      { size: 72, bottom: -32, right: -18, variant: 'ring' },
+    ],
+    [
+      { size: 88, bottom: -34, right: -24, variant: 'fill' },
+      { size: 46, top: -12, right: 56, variant: 'ring' },
+    ],
+  ];
 
 const MINI_AVATAR_EMOJIS: ReadonlyArray<string> = [
   '🦊',
@@ -330,14 +330,14 @@ function getRoomCardTheme(room: StudyRoom): RoomCardTheme {
     };
   }
 
-  // Interests -> uniform butter yellow (#F5DF7A) card with soft blush pink tile/pill & deep maroon arrow
+  // Interests -> uniform butter yellow (#F5DF7A) card with rich maroon (#5A1120) icon tile (#F6C9D3 icon), soft blush pink pill & deep maroon arrow
   return {
     cardBg: '#F5DF7A',
     cardBorder: '#DFC557',
-    tileBg: '#F6C9D3',
-    tileBorder: 'rgba(90, 17, 32, 0.14)',
+    tileBg: '#5A1120',
+    tileBorder: 'rgba(90, 17, 32, 0.25)',
     iconName,
-    iconColor: '#5A1120',
+    iconColor: '#F6C9D3',
     titleColor: '#5A1120',
     subtitleColor: 'rgba(90, 17, 32, 0.78)',
     livePillBg: '#F6C9D3',
@@ -417,7 +417,7 @@ export function RoomsScreen({
         room.id === userMajorRoomId ||
         (Boolean(room.majorName) &&
           (room.majorName ?? room.title).trim().toLowerCase() ===
-            userMajorNormalized)
+          userMajorNormalized)
     );
   }, [rooms, userMajorClean, userMajorNormalized, userMajorRoomId]);
 
@@ -520,8 +520,8 @@ export function RoomsScreen({
       options.liveUnit === 'live'
         ? `${liveCount} live`
         : liveCount === 1
-        ? '1 studying'
-        : `${liveCount} studying`;
+          ? '1 studying'
+          : `${liveCount} studying`;
 
     return (
       <Pressable
@@ -769,10 +769,10 @@ export function RoomsScreen({
                   style={[
                     styles.cardListStack,
                     isDesktopWeb &&
-                      userCourseRooms.length > 1 && [
-                        styles.cardGridDesktop,
-                        { width: sectionContentWidth },
-                      ],
+                    userCourseRooms.length > 1 && [
+                      styles.cardGridDesktop,
+                      { width: sectionContentWidth },
+                    ],
                   ]}
                 >
                   {userCourseRooms.map((courseRoom) =>
@@ -827,10 +827,10 @@ export function RoomsScreen({
                   style={[
                     styles.cardListStack,
                     isDesktopWeb &&
-                      userInterestRooms.length > 1 && [
-                        styles.cardGridDesktop,
-                        { width: sectionContentWidth },
-                      ],
+                    userInterestRooms.length > 1 && [
+                      styles.cardGridDesktop,
+                      { width: sectionContentWidth },
+                    ],
                   ]}
                 >
                   {userInterestRooms.map((interestRoom) =>
