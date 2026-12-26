@@ -207,9 +207,7 @@ const styles = StyleSheet.create({
     width: 172,
     height: 172,
     borderRadius: 86,
-    backgroundColor: 'rgba(246, 201, 211, 0.14)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(245, 223, 122, 0.22)',
+    backgroundColor: '#5A1120',
   },
   mascot: {
     width: 148,

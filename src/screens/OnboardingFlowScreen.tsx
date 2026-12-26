@@ -710,19 +710,21 @@ export function OnboardingFlowScreen({
                 <View style={styles.speechTailDown} />
               </View>
 
-              <Animated.Image
-                source={MASCOT_IMAGE}
-                resizeMode="contain"
-                style={[
-                  styles.mediumMascot,
-                  {
-                    transform: [
-                      { translateY: mascotFloatAnim },
-                      { scale: mascotPopAnim },
-                    ],
-                  },
-                ]}
-              />
+              <View style={styles.readyMascotCircle}>
+                <Animated.Image
+                  source={MASCOT_IMAGE}
+                  resizeMode="contain"
+                  style={[
+                    styles.mediumMascot,
+                    {
+                      transform: [
+                        { translateY: mascotFloatAnim },
+                        { scale: mascotPopAnim },
+                      ],
+                    },
+                  ]}
+                />
+              </View>
 
               <View style={styles.usernameCard}>
                 <Text style={styles.fieldLabel}>USERNAME</Text>
@@ -1482,12 +1484,17 @@ const styles = StyleSheet.create({
     width: 176,
     height: 176,
     borderRadius: 88,
-    backgroundColor: 'rgba(246, 201, 211, 0.28)',
+    backgroundColor: '#5A1120',
     borderWidth: 2,
-    borderColor: '#F6C9D3',
+    borderColor: '#5A1120',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
   heroMascot: {
     width: 142,
@@ -1689,21 +1696,31 @@ const styles = StyleSheet.create({
     width: 172,
     height: 172,
     borderRadius: 86,
-    backgroundColor: 'rgba(246, 201, 211, 0.25)',
+    backgroundColor: '#5A1120',
     borderWidth: 2,
-    borderColor: '#F6C9D3',
+    borderColor: '#5A1120',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
   readyMascotCircle: {
     width: 146,
     height: 146,
     borderRadius: 73,
-    backgroundColor: 'rgba(246, 201, 211, 0.28)',
+    backgroundColor: '#5A1120',
     borderWidth: 2,
-    borderColor: '#F6C9D3',
+    borderColor: '#5A1120',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.18,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
   mediumMascot: {
     width: 122,
@@ -1829,9 +1846,9 @@ const styles = StyleSheet.create({
     width: 68,
     height: 68,
     borderRadius: 34,
-    backgroundColor: 'rgba(246, 201, 211, 0.3)',
+    backgroundColor: '#5A1120',
     borderWidth: 1.5,
-    borderColor: '#F6C9D3',
+    borderColor: '#5A1120',
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
