@@ -245,7 +245,7 @@ export function OnboardingFlowScreen({
       if (!result.ok) {
         setUsernameError(
           result.error ||
-            'Username is already taken. Please choose a different username.'
+            'Username is already taken. Please choose another username.'
         );
         return;
       }
@@ -345,7 +345,7 @@ export function OnboardingFlowScreen({
           setEntryMode('signup');
           setUsernameError(
             result.error ||
-              'Username is already taken. Please choose a different username.'
+              'Username is already taken. Please choose another username.'
           );
         } else {
           setInterestError(

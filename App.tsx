@@ -70,10 +70,8 @@ import {
 } from './src/services/qnaSync';
 import {
   RemoteUsernameRecord,
-  SESSION_HEARTBEAT_INTERVAL_MS,
+  USERNAME_TAKEN_ERROR,
   checkUsernameAvailability,
-  refreshUsernameSessionHeartbeat,
-  releaseUsernameSessionLock,
   reserveUsernameInFirebase,
   signInWithUsernameInFirebase,
   syncUserProfileToFirebase,
@@ -289,7 +287,7 @@ export default function App() {
   const [rooms, setRooms] = useState<StudyRoom[]>(INITIAL_ROOMS);
   const [questions, setQuestions] = useState<QuestionItem[]>(INITIAL_QUESTIONS);
   const [profile, setProfile] = useState<StudyProfileState>(INITIAL_PROFILE);
-  const [deviceUserId, setDeviceUserId] = useState<string>('current-user');
+  const [deviceUserId, setDeviceUserId] = useState<string>('');
   const deviceUserIdRef = useRef<string>(deviceUserId);
   useEffect(() => {
     deviceUserIdRef.current = deviceUserId;
@@ -556,20 +554,13 @@ export default function App() {
       if (data.activeSession.hasSignedIn && data.activeSession.activeUsername) {
         setHasConfirmedUsername(true);
         void saveActiveSession(data.activeSession);
-        // Reconcile restored session & refresh single-device lock in Firebase RTDB
+        // Reconcile restored session with Firebase RTDB in the background (never locks out the user)
         void (async () => {
           const signInRes = await signInWithUsernameInFirebase(
             loadedProfile.studentName,
             resolvedDeviceUserId
           );
           if (!active) return;
-          if (signInRes.lockedByOtherDevice) {
-            // Another device took over after timeout — sign this device out cleanly
-            void saveActiveSession({ activeUsername: '', hasSignedIn: false });
-            setHasConfirmedUsername(false);
-            setOnboardingInitialStep('welcome');
-            return;
-          }
           if (signInRes.ok && signInRes.record) {
             const reconciled = buildProfileFromRemoteRecord(
               signInRes.record,
@@ -1981,44 +1972,6 @@ export default function App() {
     });
   }, [isLoading, hasConfirmedUsername, syncableProfileSig, profile]);
 
-  // Periodic single-device session heartbeat (every 60s + on foreground) while signed in
-  useEffect(() => {
-    if (isLoading || !hasConfirmedUsername) return;
-    const cleanName = profile.studentName.trim();
-    if (!cleanName || !deviceUserId) return;
-
-    let active = true;
-    const sendHeartbeat = async () => {
-      const res = await refreshUsernameSessionHeartbeat(cleanName, deviceUserId);
-      if (!active) return;
-      if (res.lostLock) {
-        lastSyncedProfileSigRef.current = '';
-        void saveActiveSession({ activeUsername: '', hasSignedIn: false });
-        setIsRunning(false);
-        setIsAlarmFinished(false);
-        setOnboardingInitialStep('welcome');
-        setHasConfirmedUsername(false);
-      }
-    };
-
-    void sendHeartbeat();
-    const interval = setInterval(() => {
-      void sendHeartbeat();
-    }, SESSION_HEARTBEAT_INTERVAL_MS);
-
-    const appStateSub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        void sendHeartbeat();
-      }
-    });
-
-    return () => {
-      active = false;
-      clearInterval(interval);
-      appStateSub.remove();
-    };
-  }, [isLoading, hasConfirmedUsername, profile.studentName, deviceUserId]);
-
   const handleCheckNewUsername = useCallback(
     async (enteredUsername: string): Promise<UsernameActionResult> => {
       const clean = enteredUsername.trim();
@@ -2035,8 +1988,7 @@ export default function App() {
         return {
           ok: false,
           alreadyTaken: true,
-          error:
-            'Username is already taken. Please choose a different username.',
+          error: USERNAME_TAKEN_ERROR,
         };
       }
       return { ok: true };
@@ -2055,22 +2007,13 @@ export default function App() {
       const localProfile = registeredProfilesRef.current[key];
       const currentDeviceId = deviceUserIdRef.current;
 
-      // Atomically claim the single-device active session lock in Firebase RTDB
+      // Returning users can always sign in without signing out on another device first
       const signInResult = await signInWithUsernameInFirebase(
         clean,
         currentDeviceId
       );
 
-      if (signInResult.lockedByOtherDevice) {
-        return {
-          ok: false,
-          error:
-            signInResult.error ||
-            'This account is already signed in on another device. Sign out on that device first.',
-        };
-      }
-
-      if (!signInResult.ok && !signInResult.notFound) {
+      if (!signInResult.ok && !signInResult.notFound && !localProfile) {
         return {
           ok: false,
           error:
@@ -2094,20 +2037,12 @@ export default function App() {
             studyMode: 'avatar',
           };
 
-      // Backfill legacy local-only profile to Firebase RTDB so it is globally reserved & locked
+      // Backfill legacy local-only profile to Firebase RTDB if it was not yet uploaded
       if (signInResult.notFound && localProfile) {
-        const reserveRes = await reserveUsernameInFirebase({
+        void reserveUsernameInFirebase({
           profile: restoredProfile,
           deviceUserId: currentDeviceId,
         });
-        if (!reserveRes.ok) {
-          return {
-            ok: false,
-            error:
-              reserveRes.error ||
-              'This account is already signed in on another device. Sign out on that device first.',
-          };
-        }
       }
 
       profileRef.current = restoredProfile;
@@ -2171,8 +2106,7 @@ export default function App() {
         return {
           ok: false,
           alreadyTaken: true,
-          error:
-            'Username is already taken. Please choose a different username.',
+          error: USERNAME_TAKEN_ERROR,
         };
       }
 
@@ -2205,9 +2139,7 @@ export default function App() {
         return {
           ok: false,
           alreadyTaken: reserveResult.alreadyTaken,
-          error:
-            reserveResult.error ||
-            'Username is already taken. Please choose a different username.',
+          error: reserveResult.error || USERNAME_TAKEN_ERROR,
         };
       }
 
@@ -2258,12 +2190,7 @@ export default function App() {
   );
 
   const handleSignOut = useCallback(async () => {
-    const activeUsername = profileRef.current.studentName.trim();
-    const currentDeviceId = deviceUserIdRef.current;
     lastSyncedProfileSigRef.current = '';
-    if (activeUsername) {
-      await releaseUsernameSessionLock(activeUsername, currentDeviceId);
-    }
     await saveActiveSession({ activeUsername: '', hasSignedIn: false });
     setIsRunning(false);
     setIsAlarmFinished(false);
@@ -2281,10 +2208,6 @@ export default function App() {
   );
 
   const handleResetAll = useCallback(async () => {
-    const activeUsername = profileRef.current.studentName.trim();
-    if (activeUsername) {
-      await releaseUsernameSessionLock(activeUsername, deviceUserIdRef.current);
-    }
     lastSyncedProfileSigRef.current = '';
     await resetStudybleData();
     const initialSyncedRooms = ensureRoomsForAcademicProfile(INITIAL_ROOMS, {

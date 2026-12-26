@@ -62,7 +62,7 @@ export interface LiveRoomPresenceSession {
 }
 
 const HEARTBEAT_INTERVAL_MS = 25 * 1000;
-const STALE_PRESENCE_TTL_MS = 95 * 1000;
+const STALE_PRESENCE_TTL_MS = 5 * 60 * 1000;
 
 /**
  * Resolves a deterministic, shared public room ID across all devices using the
@@ -130,24 +130,44 @@ function parseParticipantsSnapshot(
     return [];
   }
 
-  const now = Date.now();
+  // Use Firebase server timestamps when available so clock skew across devices never hides active peers
+  let referenceNow = Date.now();
+  const rawEntries = Object.entries(raw as Record<string, unknown>);
+  for (const [, value] of rawEntries) {
+    if (!value || typeof value !== 'object') continue;
+    const rec = value as Record<string, unknown>;
+    const srvTs =
+      typeof rec.serverUpdatedAt === 'number' &&
+      Number.isFinite(rec.serverUpdatedAt)
+        ? rec.serverUpdatedAt
+        : 0;
+    if (srvTs > referenceNow) {
+      referenceNow = srvTs;
+    }
+  }
+
   const participants: StudyParticipant[] = [];
 
-  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [key, value] of rawEntries) {
     if (!value || typeof value !== 'object') continue;
-    const rec = value as Partial<StoredPresenceRecord>;
+    const rec = value as Partial<StoredPresenceRecord> & {
+      serverUpdatedAt?: number;
+    };
     const userId =
       typeof rec.userId === 'string' && rec.userId.trim()
         ? rec.userId.trim()
         : key;
     const isSelf = userId === currentUserId;
 
-    // Filter out abandoned stale sessions (while never hiding the local user)
-    const lastSeenAt =
-      typeof rec.lastSeenAt === 'number' && Number.isFinite(rec.lastSeenAt)
+    // Filter out abandoned stale sessions (using serverUpdatedAt when available to avoid clock skew)
+    const effectiveLastSeen =
+      typeof rec.serverUpdatedAt === 'number' &&
+      Number.isFinite(rec.serverUpdatedAt)
+        ? rec.serverUpdatedAt
+        : typeof rec.lastSeenAt === 'number' && Number.isFinite(rec.lastSeenAt)
         ? rec.lastSeenAt
-        : now;
-    if (!isSelf && now - lastSeenAt > STALE_PRESENCE_TTL_MS) {
+        : referenceNow;
+    if (!isSelf && referenceNow - effectiveLastSeen > STALE_PRESENCE_TTL_MS) {
       continue;
     }
 

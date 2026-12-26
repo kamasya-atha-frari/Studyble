@@ -1,6 +1,5 @@
 import {
   get,
-  onDisconnect,
   ref,
   runTransaction,
   serverTimestamp,
@@ -12,22 +11,13 @@ import { getRealtimeDb, isFirebaseConfigured } from './firebaseConfig';
 const USERNAMES_ROOT_PATH = 'usernames';
 const INVALID_RTDB_KEY_REGEX = /[.#$\[\]\/]/;
 
-/**
- * A lock held by another device expires automatically if no heartbeat has been
- * recorded within this window (10 minutes), preventing permanent lockouts on crash.
- */
-export const SESSION_LOCK_TIMEOUT_MS = 10 * 60 * 1000;
-export const SESSION_HEARTBEAT_INTERVAL_MS = 60 * 1000;
-
-export const ALREADY_SIGNED_IN_ERROR =
-  'This account is already signed in on another device. Sign out on that device first.';
+export const USERNAME_TAKEN_ERROR =
+  'Username is already taken. Please choose another username.';
 
 export interface RemoteUsernameRecord {
   username: string;
   normalizedUsername: string;
   deviceUserId: string;
-  activeDeviceId: string | null;
-  lastActiveMs: number;
   major: string;
   courses: string[];
   interests: string[];
@@ -41,6 +31,7 @@ export interface RemoteUsernameRecord {
   specialistBadges: string[];
   createdAtMs: number;
   updatedAtMs: number;
+  lastActiveMs: number;
 }
 
 export function normalizeRegistryUsername(username: string): string {
@@ -100,33 +91,6 @@ function sanitizeStringArray(values: unknown): string[] {
   return clean;
 }
 
-function isLockedByAnotherDevice(
-  raw: Record<string, unknown>,
-  myDeviceId: string,
-  nowMs: number
-): boolean {
-  const activeDeviceId =
-    typeof raw.activeDeviceId === 'string' && raw.activeDeviceId.trim().length > 0
-      ? raw.activeDeviceId.trim()
-      : null;
-
-  if (!activeDeviceId || activeDeviceId === myDeviceId) {
-    return false;
-  }
-
-  const lastActiveMs =
-    typeof raw.lastActiveMs === 'number' && Number.isFinite(raw.lastActiveMs)
-      ? raw.lastActiveMs
-      : 0;
-
-  // If lastActiveMs is recent (within SESSION_LOCK_TIMEOUT_MS), the other device holds the lock
-  if (lastActiveMs > 0 && nowMs - lastActiveMs >= SESSION_LOCK_TIMEOUT_MS) {
-    return false;
-  }
-
-  return true;
-}
-
 function parseRemoteUsernameRecord(
   raw: unknown,
   normalizedKey: string
@@ -147,10 +111,6 @@ function parseRemoteUsernameRecord(
     typeof rec.updatedAtMs === 'number' && Number.isFinite(rec.updatedAtMs)
       ? rec.updatedAtMs
       : createdAtMs;
-  const activeDeviceId =
-    typeof rec.activeDeviceId === 'string' && rec.activeDeviceId.trim().length > 0
-      ? rec.activeDeviceId.trim()
-      : null;
   const lastActiveMs =
     typeof rec.lastActiveMs === 'number' && Number.isFinite(rec.lastActiveMs)
       ? rec.lastActiveMs
@@ -167,18 +127,13 @@ function parseRemoteUsernameRecord(
       typeof rec.deviceUserId === 'string' && rec.deviceUserId.trim().length > 0
         ? rec.deviceUserId.trim()
         : '',
-    activeDeviceId,
-    lastActiveMs,
     major:
       typeof rec.major === 'string' && rec.major.trim().length > 0
         ? rec.major.trim()
         : 'Information Systems Management',
     courses: sanitizeStringArray(rec.courses),
     interests: sanitizeStringArray(rec.interests),
-    goal:
-      typeof rec.goal === 'string' && rec.goal.trim().length > 0
-        ? rec.goal.trim()
-        : 'Finish 2 focus sessions & summarize lecture notes today',
+    goal: typeof rec.goal === 'string' ? rec.goal.trim() : '',
     points:
       typeof rec.points === 'number' && Number.isFinite(rec.points)
         ? Math.max(0, Math.floor(rec.points))
@@ -200,37 +155,30 @@ function parseRemoteUsernameRecord(
         : 25,
     privateChatEnabled: Boolean(rec.privateChatEnabled),
     privateChatMotif:
-      typeof rec.privateChatMotif === 'string' &&
-      rec.privateChatMotif.trim().length > 0
-        ? rec.privateChatMotif.trim()
-        : 'Open to study discussions',
+      typeof rec.privateChatMotif === 'string' ? rec.privateChatMotif.trim() : '',
     specialistBadges: sanitizeStringArray(rec.specialistBadges),
     createdAtMs,
     updatedAtMs,
+    lastActiveMs,
   };
 }
 
 function buildRecordPayload(
   profile: StudyProfileState,
   deviceUserId: string,
-  createdAtMs: number,
-  activeDeviceId: string | null,
-  lastActiveMs: number
+  createdAtMs: number
 ): RemoteUsernameRecord {
   const cleanUsername = profile.studentName.trim();
   const normalizedUsername = normalizeRegistryUsername(cleanUsername);
+  const now = Date.now();
   return {
     username: cleanUsername,
     normalizedUsername,
     deviceUserId: deviceUserId.trim() || 'device-unknown',
-    activeDeviceId,
-    lastActiveMs,
     major: profile.jurusan.trim() || 'Information Systems Management',
     courses: sanitizeStringArray(profile.courses),
     interests: sanitizeStringArray(profile.interests),
-    goal:
-      profile.goal.trim() ||
-      'Finish 2 focus sessions & summarize lecture notes today',
+    goal: profile.goal.trim(),
     points: Math.max(0, Math.floor(profile.points || 0)),
     completedSessions: Math.max(0, Math.floor(profile.completedSessions || 0)),
     completedFocusMinutes: Math.max(
@@ -242,29 +190,12 @@ function buildRecordPayload(
       Math.min(180, Math.floor(profile.defaultFocusMinutes || 25))
     ),
     privateChatEnabled: Boolean(profile.privateChatEnabled),
-    privateChatMotif:
-      profile.privateChatMotif.trim() || 'Open to study discussions',
+    privateChatMotif: profile.privateChatMotif.trim(),
     specialistBadges: sanitizeStringArray(profile.specialistBadges),
     createdAtMs,
-    updatedAtMs: Date.now(),
+    updatedAtMs: now,
+    lastActiveMs: now,
   };
-}
-
-function registerDisconnectCleanup(normalizedUsername: string): void {
-  try {
-    const db = getRealtimeDb();
-    if (!db) return;
-    const userRef = ref(db, `${USERNAMES_ROOT_PATH}/${normalizedUsername}`);
-    void onDisconnect(userRef)
-      .update({
-        disconnectedAtMs: serverTimestamp(),
-      })
-      .catch(() => {
-        // Ignore if onDisconnect is unavailable in this environment
-      });
-  } catch {
-    // Ignore if onDisconnect is unsupported
-  }
 }
 
 /**
@@ -306,7 +237,7 @@ export async function fetchUsernameRecord(username: string): Promise<{
 
 /**
  * Checks whether a username is globally available in Firebase RTDB
- * (`usernames/${normalizedUsername}`).
+ * (`usernames/${normalizedUsername}`) for brand-new account registration (Sign Up).
  */
 export async function checkUsernameAvailability(username: string): Promise<{
   available: boolean;
@@ -329,7 +260,7 @@ export async function checkUsernameAvailability(username: string): Promise<{
 
 /**
  * Atomically reserves a brand-new username at `usernames/${normalizedUsername}`
- * and immediately acquires the single-device active session lock (`activeDeviceId`, `lastActiveMs`).
+ * during Sign Up so two users can never overwrite an existing owner's profile.
  */
 export async function reserveUsernameInFirebase(params: {
   profile: StudyProfileState;
@@ -352,23 +283,16 @@ export async function reserveUsernameInFirebase(params: {
   const path = `${USERNAMES_ROOT_PATH}/${normalized}`;
   const userRef = ref(db, path);
   const now = Date.now();
-  const payload = buildRecordPayload(
-    params.profile,
-    cleanDeviceId,
-    now,
-    cleanDeviceId,
-    now
-  );
+  const payload = buildRecordPayload(params.profile, cleanDeviceId, now);
 
   try {
     const txResult = await runTransaction(userRef, (current) => {
       if (current !== null) {
-        // Abort transaction without modifying existing user's record
+        // Abort transaction without modifying existing owner's record
         return;
       }
       return {
         ...payload,
-        disconnectedAtMs: null,
         serverCreatedAt: serverTimestamp(),
       };
     });
@@ -377,12 +301,11 @@ export async function reserveUsernameInFirebase(params: {
       return {
         ok: false,
         alreadyTaken: true,
-        error: 'Username is already taken. Please choose a different username.',
+        error: USERNAME_TAKEN_ERROR,
       };
     }
 
-    registerDisconnectCleanup(normalized);
-    console.log(`[UsernameRegistry] reserved & locked -> ${path}`);
+    console.log(`[UsernameRegistry] reserved -> ${path}`);
     return { ok: true };
   } catch (err) {
     const formatted = formatRegistryError(err, path);
@@ -392,12 +315,9 @@ export async function reserveUsernameInFirebase(params: {
 }
 
 /**
- * Atomically signs into an existing username via `runTransaction`, enforcing
- * a single-device active session lock:
- * - Blocks sign-in if another device currently holds a non-stale lock (`activeDeviceId !== deviceUserId`
- *   and `lastActiveMs` within `SESSION_LOCK_TIMEOUT_MS`).
- * - Claims `activeDeviceId = deviceUserId` and `lastActiveMs = Date.now()` when unlocked,
- *   already owned by this device, or stale past timeout.
+ * Signs a returning user into their existing username at `usernames/${normalizedUsername}`
+ * without any single-device lock so switching between Web and APK works seamlessly
+ * even without signing out first.
  */
 export async function signInWithUsernameInFirebase(
   username: string,
@@ -405,7 +325,6 @@ export async function signInWithUsernameInFirebase(
 ): Promise<{
   ok: boolean;
   notFound?: boolean;
-  lockedByOtherDevice?: boolean;
   record?: RemoteUsernameRecord | null;
   error?: string;
 }> {
@@ -427,9 +346,8 @@ export async function signInWithUsernameInFirebase(
   const userRef = ref(db, path);
 
   try {
-    // Pre-fetch from server so we avoid RTDB's speculative-null abort pitfall
-    const preSnap = await get(userRef);
-    if (!preSnap.exists()) {
+    const snap = await get(userRef);
+    if (!snap.exists()) {
       return {
         ok: false,
         notFound: true,
@@ -437,8 +355,8 @@ export async function signInWithUsernameInFirebase(
       };
     }
 
-    const preVal = preSnap.val();
-    if (!preVal || typeof preVal !== 'object') {
+    const parsed = parseRemoteUsernameRecord(snap.val(), normalized);
+    if (!parsed) {
       return {
         ok: false,
         notFound: true,
@@ -446,50 +364,16 @@ export async function signInWithUsernameInFirebase(
       };
     }
 
-    const preRecord = preVal as Record<string, unknown>;
+    // Touch lastActiveMs without ever blocking or overwriting user profile data
     const now = Date.now();
-    if (isLockedByAnotherDevice(preRecord, cleanDeviceId, now)) {
-      return {
-        ok: false,
-        lockedByOtherDevice: true,
-        error: ALREADY_SIGNED_IN_ERROR,
-      };
-    }
+    void update(userRef, {
+      lastActiveMs: now,
+      activeDeviceId: null,
+      lastDeviceUserId: cleanDeviceId,
+      serverUpdatedAt: serverTimestamp(),
+    }).catch(() => {});
 
-    let abortedAsLocked = false;
-    const txResult = await runTransaction(userRef, (current) => {
-      const base =
-        current && typeof current === 'object'
-          ? (current as Record<string, unknown>)
-          : preRecord;
-
-      const checkNow = Date.now();
-      if (isLockedByAnotherDevice(base, cleanDeviceId, checkNow)) {
-        abortedAsLocked = true;
-        return;
-      }
-
-      abortedAsLocked = false;
-      return {
-        ...base,
-        activeDeviceId: cleanDeviceId,
-        lastActiveMs: checkNow,
-        disconnectedAtMs: null,
-        updatedAtMs: checkNow,
-      };
-    });
-
-    if (!txResult.committed || abortedAsLocked) {
-      return {
-        ok: false,
-        lockedByOtherDevice: true,
-        error: ALREADY_SIGNED_IN_ERROR,
-      };
-    }
-
-    const parsed = parseRemoteUsernameRecord(txResult.snapshot.val(), normalized);
-    registerDisconnectCleanup(normalized);
-    console.log(`[UsernameRegistry] signed in & locked -> ${path} (${cleanDeviceId})`);
+    console.log(`[UsernameRegistry] signed in -> ${path}`);
     return {
       ok: true,
       record: parsed,
@@ -502,156 +386,8 @@ export async function signInWithUsernameInFirebase(
 }
 
 /**
- * Releases the single-device active session lock (`activeDeviceId: null`) in Firebase RTDB
- * when the user explicitly taps Sign Out / Switch Username.
- */
-export async function releaseUsernameSessionLock(
-  username: string,
-  deviceUserId: string
-): Promise<{ ok: boolean; error?: string }> {
-  const formatError = validateUsernameFormat(username);
-  if (formatError || !isFirebaseConfigured()) {
-    return { ok: true };
-  }
-  const db = getRealtimeDb();
-  if (!db) {
-    return { ok: true };
-  }
-
-  const normalized = normalizeRegistryUsername(username);
-  const cleanDeviceId = deviceUserId.trim() || 'device-unknown';
-  const path = `${USERNAMES_ROOT_PATH}/${normalized}`;
-  const userRef = ref(db, path);
-
-  try {
-    try {
-      await onDisconnect(userRef).cancel();
-    } catch {
-      // Ignore if onDisconnect cancel is unsupported
-    }
-
-    const preSnap = await get(userRef);
-    if (!preSnap.exists()) {
-      return { ok: true };
-    }
-    const preVal = preSnap.val();
-    if (!preVal || typeof preVal !== 'object') {
-      return { ok: true };
-    }
-    const preRecord = preVal as Record<string, unknown>;
-    const existingOwner =
-      typeof preRecord.activeDeviceId === 'string'
-        ? preRecord.activeDeviceId.trim()
-        : null;
-
-    if (existingOwner && existingOwner !== cleanDeviceId) {
-      // Do not unlock another device's active session
-      return { ok: true };
-    }
-
-    await runTransaction(userRef, (current) => {
-      const base =
-        current && typeof current === 'object'
-          ? (current as Record<string, unknown>)
-          : preRecord;
-      const owner =
-        typeof base.activeDeviceId === 'string'
-          ? base.activeDeviceId.trim()
-          : null;
-      if (owner && owner !== cleanDeviceId) {
-        return;
-      }
-      return {
-        ...base,
-        activeDeviceId: null,
-        lastActiveMs: Date.now(),
-        disconnectedAtMs: null,
-      };
-    });
-
-    console.log(`[UsernameRegistry] lock released -> ${path}`);
-    return { ok: true };
-  } catch (err) {
-    const formatted = formatRegistryError(err, path);
-    console.warn('[UsernameRegistry] releaseLock FAILED:', formatted);
-    return { ok: false, error: formatted };
-  }
-}
-
-/**
- * Periodically refreshes `lastActiveMs` (and preserves `activeDeviceId = deviceUserId`)
- * while the signed-in app is open so the active device holds its single-device lock.
- */
-export async function refreshUsernameSessionHeartbeat(
-  username: string,
-  deviceUserId: string
-): Promise<{ ok: boolean; lostLock?: boolean; error?: string }> {
-  const formatError = validateUsernameFormat(username);
-  if (formatError || !isFirebaseConfigured()) {
-    return { ok: false };
-  }
-  const db = getRealtimeDb();
-  if (!db) {
-    return { ok: false };
-  }
-
-  const normalized = normalizeRegistryUsername(username);
-  const cleanDeviceId = deviceUserId.trim() || 'device-unknown';
-  const path = `${USERNAMES_ROOT_PATH}/${normalized}`;
-  const userRef = ref(db, path);
-
-  try {
-    const preSnap = await get(userRef);
-    if (!preSnap.exists()) {
-      return { ok: false };
-    }
-    const preVal = preSnap.val();
-    if (!preVal || typeof preVal !== 'object') {
-      return { ok: false };
-    }
-    const preRecord = preVal as Record<string, unknown>;
-    const now = Date.now();
-    if (isLockedByAnotherDevice(preRecord, cleanDeviceId, now)) {
-      return { ok: false, lostLock: true };
-    }
-
-    let lostLock = false;
-    const txResult = await runTransaction(userRef, (current) => {
-      const base =
-        current && typeof current === 'object'
-          ? (current as Record<string, unknown>)
-          : preRecord;
-      const checkNow = Date.now();
-      if (isLockedByAnotherDevice(base, cleanDeviceId, checkNow)) {
-        lostLock = true;
-        return;
-      }
-      lostLock = false;
-      return {
-        ...base,
-        activeDeviceId: cleanDeviceId,
-        lastActiveMs: checkNow,
-        disconnectedAtMs: null,
-      };
-    });
-
-    if (!txResult.committed || lostLock) {
-      return { ok: false, lostLock: true };
-    }
-
-    registerDisconnectCleanup(normalized);
-    return { ok: true };
-  } catch (err) {
-    const formatted = formatRegistryError(err, path);
-    console.warn('[UsernameRegistry] heartbeat FAILED:', formatted);
-    return { ok: false, error: formatted };
-  }
-}
-
-/**
  * Syncs profile changes (Major, Courses, Interests, Goal, Points, Sessions, etc.)
- * to the user's `usernames/${normalizedUsername}` record in Firebase RTDB
- * while preserving the current single-device session lock.
+ * to the user's `usernames/${normalizedUsername}` record in Firebase RTDB.
  */
 export async function syncUserProfileToFirebase(params: {
   profile: StudyProfileState;
@@ -680,27 +416,16 @@ export async function syncUserProfileToFirebase(params: {
       ? parseRemoteUsernameRecord(snapshot.val(), normalized)
       : null;
 
-    if (
-      existing?.activeDeviceId &&
-      existing.activeDeviceId !== cleanDeviceId &&
-      Date.now() - existing.lastActiveMs < SESSION_LOCK_TIMEOUT_MS
-    ) {
-      return { ok: false, error: ALREADY_SIGNED_IN_ERROR };
-    }
-
     const now = Date.now();
     const createdAtMs = existing?.createdAtMs ?? now;
     const payload = buildRecordPayload(
       params.profile,
       existing?.deviceUserId || cleanDeviceId,
-      createdAtMs,
-      existing?.activeDeviceId ?? cleanDeviceId,
-      now
+      createdAtMs
     );
 
     await update(userRef, {
       ...payload,
-      disconnectedAtMs: null,
       serverUpdatedAt: serverTimestamp(),
     });
     return { ok: true };

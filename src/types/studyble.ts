@@ -83,6 +83,9 @@ export interface LiveMessageItem {
   status?: 'accepted' | 'discarded';
   answerText?: string;
   answererName?: string;
+  answeringBy?: string | null;
+  answeringName?: string | null;
+  answeringAt?: number | null;
   upVotes?: number;
   downVotes?: number;
   resolutionNote?: string;

@@ -65,6 +65,7 @@ type WebAttachableTrack = {
   attach: (element: unknown) => unknown;
   detach: (element: unknown) => unknown;
   mediaStream?: MediaStream;
+  mediaStreamTrack?: MediaStreamTrack;
 };
 
 function WebLiveKitVideoTile({
@@ -78,6 +79,7 @@ function WebLiveKitVideoTile({
     | WebAttachableTrack
     | undefined;
   const trackSid = trackRef.publication.trackSid ?? '';
+  const mediaStreamTrackId = track?.mediaStreamTrack?.id ?? '';
 
   useEffect(() => {
     const el = videoElRef.current;
@@ -100,7 +102,7 @@ function WebLiveKitVideoTile({
         track.detach(el);
       }
     };
-  }, [track, trackSid]);
+  }, [track, trackSid, mediaStreamTrackId]);
 
   return (
     <View style={[styles.container, style]} pointerEvents="none">
@@ -178,9 +180,7 @@ export function LiveKitVideoTile({
     }
   };
 
-  const trackKey = `${trackRef.publication.trackSid || trackRef.participant.identity}-${
-    mirror ? 'm' : 'n'
-  }`;
+  const trackKey = `${trackRef.participant.identity}-${mirror ? 'm' : 'n'}`;
 
   return (
     <View

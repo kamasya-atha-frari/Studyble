@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
@@ -16,6 +16,10 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
+import {
+  activateKeepAwakeAsync,
+  deactivateKeepAwake,
+} from 'expo-keep-awake';
 import { AmbientAudioEngine } from '../audio/ambientAudioEngine';
 import { AmbientMixerBar, getAmbientSummary } from '../components/AmbientMixerBar';
 import {
@@ -41,8 +45,12 @@ import {
 } from '../services/liveKitVideo';
 import {
   ALREADY_ANSWERED_ERROR,
+  ALREADY_ANSWERING_ERROR,
   LiveAnswerSubmitResult,
   SyncedRoomMessage,
+  claimRoomAnswerLock,
+  isClaimedByAnotherUser,
+  releaseRoomAnswerLock,
   resolveRoomAnswerInFirebase,
   subscribeToRoomMessages,
 } from '../services/liveRoomMessages';
@@ -127,6 +135,8 @@ interface LiveRoomScreenProps {
 type LiveViewTab = 'grid' | 'live';
 type CameraMode = 'face' | 'desk';
 
+const LIVE_CAMERA_KEEP_AWAKE_TAG = 'studyble-live-camera';
+
 export function LiveRoomScreen({
   room,
   profile,
@@ -190,6 +200,9 @@ export function LiveRoomScreen({
   const [presenceError, setPresenceError] = useState<string>('');
   const [videoTracksByUserId, setVideoTracksByUserId] =
     useState<LiveRoomVideoTracksMap>({});
+  const [tracksVersion, setTracksVersion] = useState<number>(0);
+  const [liveKitSessionVersion, setLiveKitSessionVersion] = useState<number>(0);
+  const [cameraRetryNonce, setCameraRetryNonce] = useState<number>(0);
   const [liveKitState, setLiveKitState] = useState<LiveKitConnectionState>(
     isLiveKitConfigured() ? 'connecting' : 'unconfigured'
   );
@@ -224,6 +237,12 @@ export function LiveRoomScreen({
   const [liveAnswerError, setLiveAnswerError] = useState<string>('');
   const [isSubmittingLiveAnswer, setIsSubmittingLiveAnswer] =
     useState<boolean>(false);
+  const [isClaimingAnswerId, setIsClaimingAnswerId] = useState<string | null>(
+    null
+  );
+  const claimedLockRef = useRef<{ roomId: string; messageId: string } | null>(
+    null
+  );
   const [answeringChatQuestionId, setAnsweringChatQuestionId] = useState<
     string | null
   >(null);
@@ -254,17 +273,55 @@ export function LiveRoomScreen({
     }
   }, [isBreakOverlayActive]);
 
-  // Track foreground/background transitions so active presence cleans up when app closes/backgrounds
+  const releaseActiveClaimLock = useCallback(() => {
+    const activeClaim = claimedLockRef.current;
+    if (!activeClaim) return;
+    claimedLockRef.current = null;
+    void releaseRoomAnswerLock(
+      activeClaim.roomId,
+      activeClaim.messageId,
+      deviceUserId
+    );
+  }, [deviceUserId]);
+
+  useEffect(() => {
+    return () => {
+      releaseActiveClaimLock();
+    };
+  }, [releaseActiveClaimLock]);
+
+  // Track foreground/background transitions so active presence & camera hardware recover cleanly
+  const prevAppStateRef = useRef<string>(AppState.currentState ?? 'active');
   useEffect(() => {
     const sub = AppState.addEventListener('change', (nextState) => {
-      setIsAppActive(nextState === 'active');
+      const prevState = prevAppStateRef.current;
+      prevAppStateRef.current = nextState;
+      const nowActive = nextState === 'active';
+      setIsAppActive(nowActive);
+
+      if (!nowActive) {
+        // Immediately release hardware camera & any typing claim lock when backgrounded/screen-locked
+        void liveKitSessionRef.current?.setCameraState('off');
+        releaseActiveClaimLock();
+        setIsAnsweringLiveQ(false);
+        setAnsweringChatQuestionId(null);
+      } else if (prevState !== 'active') {
+        // Clear any stale camera error on returning to foreground
+        setLiveKitError('');
+        setLiveKitDiagnostics((prev) => ({
+          ...prev,
+          lastError: '',
+        }));
+      }
     });
     return () => sub.remove();
-  }, []);
+  }, [releaseActiveClaimLock]);
 
-  // Immediately dispose audio, leave presence, disconnect LiveKit video, and force camera OFF on navigation blur or back-swipe removal
+  // Immediately dispose audio, leave presence, disconnect LiveKit video, release keep-awake, and force camera OFF on navigation blur or back-swipe removal
   useEffect(() => {
     const cleanupRoomMedia = () => {
+      releaseActiveClaimLock();
+      void deactivateKeepAwake(LIVE_CAMERA_KEEP_AWAKE_TAG).catch(() => {});
       audioEngineRef.current?.dispose();
       audioEngineRef.current = null;
       void presenceSessionRef.current?.leave();
@@ -286,7 +343,7 @@ export function LiveRoomScreen({
       unsubBlur();
       unsubBeforeRemove();
     };
-  }, [navigation, onChangeStudyMode]);
+  }, [navigation, onChangeStudyMode, releaseActiveClaimLock]);
 
   // Keep camera OFF on initial room entry and whenever losing focus or unmounting
   useEffect(() => {
@@ -376,6 +433,18 @@ export function LiveRoomScreen({
       ? 'desk'
       : 'front'
     : 'off';
+
+  // Keep the screen awake while streaming camera on a focused screen so Android/iOS never sleeps mid-session
+  useEffect(() => {
+    if (isCameraOn && isFocused && isAppActive) {
+      void activateKeepAwakeAsync(LIVE_CAMERA_KEEP_AWAKE_TAG).catch(() => {});
+    } else {
+      void deactivateKeepAwake(LIVE_CAMERA_KEEP_AWAKE_TAG).catch(() => {});
+    }
+    return () => {
+      void deactivateKeepAwake(LIVE_CAMERA_KEEP_AWAKE_TAG).catch(() => {});
+    };
+  }, [isCameraOn, isFocused, isAppActive]);
   const timerStatus: TimerPresenceStatus = isOnBreak
     ? 'break'
     : isRunning
@@ -533,7 +602,13 @@ export function LiveRoomScreen({
 
   // Real-time presence lifecycle: join shared room on enter, clean up on leave/blur/background/unmount
   useEffect(() => {
-    if (!room || !isFocused || !isAppActive || !deviceUserId) {
+    if (
+      !room ||
+      !isFocused ||
+      !isAppActive ||
+      !deviceUserId ||
+      deviceUserId === 'current-user'
+    ) {
       return;
     }
 
@@ -566,9 +641,15 @@ export function LiveRoomScreen({
   }, [currentPresencePayload]);
 
   // Real-time LiveKit WebRTC room lifecycle (camera stays OFF by default until user confirms)
-  // Uses the exact same `roomName: sharedRoomId` and `identity: deviceUserId` as Firebase RTDB.
+  // Uses the exact same `roomName: sharedRoomId` and unique `identity: deviceUserId` as Firebase RTDB.
   useEffect(() => {
-    if (!room || !isFocused || !isAppActive || !deviceUserId) {
+    if (
+      !room ||
+      !isFocused ||
+      !isAppActive ||
+      !deviceUserId ||
+      deviceUserId === 'current-user'
+    ) {
       return;
     }
 
@@ -577,7 +658,8 @@ export function LiveRoomScreen({
       identity: deviceUserId,
       name: latestPresencePayloadRef.current.name,
       onTracksChange: (tracks) => {
-        setVideoTracksByUserId(tracks);
+        setVideoTracksByUserId({ ...tracks });
+        setTracksVersion((v) => v + 1);
       },
       onConnectionStateChange: (nextState, errMsg) => {
         setLiveKitState(nextState);
@@ -595,6 +677,7 @@ export function LiveRoomScreen({
     });
 
     liveKitSessionRef.current = lkSession;
+    setLiveKitSessionVersion((v) => v + 1);
 
     return () => {
       if (liveKitSessionRef.current === lkSession) {
@@ -606,10 +689,24 @@ export function LiveRoomScreen({
   }, [room?.id, sharedRoomId, isFocused, isAppActive, deviceUserId]);
 
   // Sync confirmed Front / Desk / Off camera state & Desk lens facing to LiveKit WebRTC
+  // Also re-syncs automatically whenever LiveKit reconnects after returning from background/lock screen.
   useEffect(() => {
-    if (!liveKitSessionRef.current) return;
-    void liveKitSessionRef.current.setCameraState(cameraMode, deskFacing);
-  }, [cameraMode, deskFacing]);
+    if (!liveKitSessionRef.current || !isAppActive) return;
+    if (cameraMode !== 'off') {
+      void liveKitSessionRef.current.recoverAfterForeground(
+        cameraMode,
+        deskFacing
+      );
+    } else {
+      void liveKitSessionRef.current.setCameraState('off', deskFacing);
+    }
+  }, [
+    cameraMode,
+    deskFacing,
+    isAppActive,
+    liveKitSessionVersion,
+    cameraRetryNonce,
+  ]);
 
   const handleFlipDeskCamera = () => {
     setDeskFacing((prev) => (prev === 'back' ? 'front' : 'back'));
@@ -645,9 +742,37 @@ export function LiveRoomScreen({
     let topIds: Set<string>;
 
     if (firebaseEnabled) {
-      const remotePeers = sortParticipantsByWeeklyContribution(
+      const firebaseRemotePeers = sortParticipantsByWeeklyContribution(
         liveParticipants.filter((peer) => peer.id !== deviceUserId)
       );
+      const existingPeerIds = new Set<string>([
+        deviceUserId,
+        ...firebaseRemotePeers.map((p) => p.id),
+      ]);
+
+      // Ensure EVERY active LiveKit remote video peer also appears in the grid
+      // even if their Firebase presence entry is still syncing
+      const liveKitOnlyPeers: StudyParticipant[] = [];
+      for (const [identity, trackRef] of Object.entries(videoTracksByUserId)) {
+        if (!identity || existingPeerIds.has(identity)) continue;
+        existingPeerIds.add(identity);
+        liveKitOnlyPeers.push({
+          id: identity,
+          name: trackRef.participant.name?.trim() || 'Study Peer',
+          studyMode: 'face',
+          isCameraOn: true,
+          cameraMode: 'front',
+          level: 0,
+          points: 0,
+          weeklyHelpfulCount: 0,
+          currentGoal: 'Focusing together',
+          privateChatEnabled: false,
+          avatarEmoji: '🧑‍💻',
+          isCurrentUser: false,
+        });
+      }
+
+      const remotePeers = [...firebaseRemotePeers, ...liveKitOnlyPeers];
       topIds = new Set(
         remotePeers
           .filter((peer) => peer.weeklyHelpfulCount > 0)
@@ -695,6 +820,7 @@ export function LiveRoomScreen({
   }, [
     firebaseEnabled,
     liveParticipants,
+    videoTracksByUserId,
     deviceUserId,
     isSeated,
     currentUserParticipant,
@@ -743,6 +869,9 @@ export function LiveRoomScreen({
           senderId: remoteMsg.senderId ?? existing.senderId,
           answerText: remoteMsg.answerText ?? existing.answerText,
           answererName: remoteMsg.answererName ?? existing.answererName,
+          answeringBy: remoteMsg.answeringBy ?? null,
+          answeringName: remoteMsg.answeringName ?? null,
+          answeringAt: remoteMsg.answeringAt ?? null,
           createdAt: remoteMsg.createdAt || existing.createdAt,
         });
       } else {
@@ -794,28 +923,49 @@ export function LiveRoomScreen({
     return null;
   }, [room, remoteRoomMessages, deviceUserId, dismissedQuestionIds]);
 
-  // Reset answer composer whenever the visible incoming live question is cleared or changes
+  // Real-time claim status for the currently displayed floating question
+  const incomingQuestionClaimInfo = useMemo(() => {
+    if (!incomingLiveQuestion) {
+      return { isClaimedByOther: false, claimedByName: '' };
+    }
+    const matched = remoteRoomMessages.find(
+      (m) => m.id === incomingLiveQuestion.id
+    );
+    if (!matched) {
+      return { isClaimedByOther: false, claimedByName: '' };
+    }
+    const claimedByOther = isClaimedByAnotherUser(matched, deviceUserId);
+    return {
+      isClaimedByOther: claimedByOther,
+      claimedByName: claimedByOther ? matched.answeringName || '' : '',
+    };
+  }, [incomingLiveQuestion, remoteRoomMessages, deviceUserId]);
+
+  // Reset answer composer whenever the visible incoming live question is cleared, changed, or claimed by another user
   const activeIncomingQuestionId = incomingLiveQuestion?.id ?? null;
   useEffect(() => {
-    if (!activeIncomingQuestionId) {
+    if (!activeIncomingQuestionId || incomingQuestionClaimInfo.isClaimedByOther) {
       setIsAnsweringLiveQ(false);
       setLiveAnswerDraft('');
       setLiveAnswerError('');
     }
-  }, [activeIncomingQuestionId]);
+  }, [activeIncomingQuestionId, incomingQuestionClaimInfo.isClaimedByOther]);
 
-  // Immediately close inline chat answer composer if another peer answers that question in real time
+  // Immediately close inline chat answer composer if another peer claims or answers that question in real time
   useEffect(() => {
     if (!answeringChatQuestionId) return;
     const matchedMsg = newestLiveMessages.find(
       (m) => m.id === answeringChatQuestionId
     );
-    if (matchedMsg?.answerText?.trim()) {
+    if (
+      matchedMsg?.answerText?.trim() ||
+      (matchedMsg && isClaimedByAnotherUser(matchedMsg, deviceUserId))
+    ) {
       setAnsweringChatQuestionId(null);
       setChatAnswerDraft('');
       setChatAnswerError('');
     }
-  }, [answeringChatQuestionId, newestLiveMessages]);
+  }, [answeringChatQuestionId, newestLiveMessages, deviceUserId]);
 
   useEffect(() => {
     return () => {
@@ -860,6 +1010,8 @@ export function LiveRoomScreen({
   );
 
   const handleLeave = () => {
+    releaseActiveClaimLock();
+    void deactivateKeepAwake(LIVE_CAMERA_KEEP_AWAKE_TAG).catch(() => {});
     audioEngineRef.current?.dispose();
     audioEngineRef.current = null;
     void presenceSessionRef.current?.leave();
@@ -877,8 +1029,20 @@ export function LiveRoomScreen({
   const handleToggleCameraTool = (targetMode: CameraMode) => {
     setMixerExpanded(false);
 
+    // Clear stale LiveKit camera error whenever the user taps Camera/Desk to retry or toggle
+    setLiveKitError('');
+    setLiveKitDiagnostics((prev) => ({
+      ...prev,
+      lastError: '',
+    }));
+
     // Tapping the currently active camera tool turns it OFF back to avatar
+    // (unless the camera previously errored, in which case re-tap cleanly retries turning it ON)
     if (isCameraOn && profile.studyMode === targetMode) {
+      if (liveKitState === 'error' || Boolean(liveKitError)) {
+        setCameraRetryNonce((n) => n + 1);
+        return;
+      }
       setCameraConfirmed(false);
       setPendingCameraMode(null);
       onChangeStudyMode('avatar');
@@ -900,6 +1064,13 @@ export function LiveRoomScreen({
     if (!pendingCameraMode) return;
     const targetMode = pendingCameraMode;
     setPendingCameraMode(null);
+
+    // Clear any prior error state before enabling the camera
+    setLiveKitError('');
+    setLiveKitDiagnostics((prev) => ({
+      ...prev,
+      lastError: '',
+    }));
 
     // Ensure camera permission is explicitly granted on Android/iOS BEFORE enabling LiveKit camera
     if (Platform.OS !== 'web') {
@@ -949,6 +1120,104 @@ export function LiveRoomScreen({
     // Stay in the Chat drawer so the sender immediately sees their sent message at the top of the list
   };
 
+  const handleClaimFloatingQuestion = async () => {
+    const activeQ = incomingLiveQuestion;
+    if (!activeQ || isClaimingAnswerId) return;
+
+    if (incomingQuestionClaimInfo.isClaimedByOther) {
+      showAnswerLockAlert(ALREADY_ANSWERING_ERROR);
+      return;
+    }
+
+    releaseActiveClaimLock();
+    setIsClaimingAnswerId(activeQ.id);
+    setLiveAnswerError('');
+    try {
+      const claimRes = await claimRoomAnswerLock(
+        sharedRoomId,
+        activeQ.id,
+        deviceUserId,
+        profile.studentName
+      );
+      if (!claimRes.ok) {
+        showAnswerLockAlert(
+          claimRes.error ||
+            (claimRes.alreadyAnswered
+              ? ALREADY_ANSWERED_ERROR
+              : ALREADY_ANSWERING_ERROR)
+        );
+        return;
+      }
+
+      claimedLockRef.current = {
+        roomId: sharedRoomId,
+        messageId: activeQ.id,
+      };
+      setIsAnsweringLiveQ(true);
+      setLiveAnswerError('');
+    } finally {
+      setIsClaimingAnswerId(null);
+    }
+  };
+
+  const handleCancelFloatingQuestion = () => {
+    releaseActiveClaimLock();
+    setIsAnsweringLiveQ(false);
+    setLiveAnswerDraft('');
+    setLiveAnswerError('');
+  };
+
+  const handleClaimChatCardAnswer = async (item: LiveMessageItem) => {
+    if (isClaimingAnswerId) return;
+
+    if (item.answerText?.trim()) {
+      showAnswerLockAlert(ALREADY_ANSWERED_ERROR);
+      return;
+    }
+    if (isClaimedByAnotherUser(item, deviceUserId)) {
+      showAnswerLockAlert(ALREADY_ANSWERING_ERROR);
+      return;
+    }
+
+    releaseActiveClaimLock();
+    setIsClaimingAnswerId(item.id);
+    setChatAnswerError('');
+    try {
+      const claimRes = await claimRoomAnswerLock(
+        sharedRoomId,
+        item.id,
+        deviceUserId,
+        profile.studentName
+      );
+      if (!claimRes.ok) {
+        showAnswerLockAlert(
+          claimRes.error ||
+            (claimRes.alreadyAnswered
+              ? ALREADY_ANSWERED_ERROR
+              : ALREADY_ANSWERING_ERROR)
+        );
+        return;
+      }
+
+      claimedLockRef.current = {
+        roomId: sharedRoomId,
+        messageId: item.id,
+      };
+      setAnsweringChatQuestionId(item.id);
+      setChatAnswerDraft('');
+      setChatAnswerError('');
+    } finally {
+      setIsClaimingAnswerId(null);
+    }
+  };
+
+  const handleCancelChatCardAnswer = () => {
+    releaseActiveClaimLock();
+    setAnsweringChatQuestionId(null);
+    setChatAnswerDraft('');
+    setChatAnswerError('');
+  };
+
   const handleSubmitAnswerBubble = async () => {
     if (isSubmittingLiveAnswer) return;
     const activeQ = incomingLiveQuestion;
@@ -962,6 +1231,7 @@ export function LiveRoomScreen({
     // Immediate real-time check before calling transaction
     const existingRemote = remoteRoomMessages.find((m) => m.id === activeQ.id);
     if (existingRemote?.answerText?.trim()) {
+      claimedLockRef.current = null;
       setIsAnsweringLiveQ(false);
       setLiveAnswerDraft('');
       setLiveAnswerError('');
@@ -980,12 +1250,20 @@ export function LiveRoomScreen({
         activeQ
       );
       if (!result.ok) {
-        if (result.alreadyAnswered) {
+        if (result.alreadyAnswered || result.alreadyClaimed) {
+          claimedLockRef.current = null;
           setIsAnsweringLiveQ(false);
           setLiveAnswerDraft('');
           setLiveAnswerError('');
-          setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
-          showAnswerLockAlert(result.error || ALREADY_ANSWERED_ERROR);
+          if (result.alreadyAnswered) {
+            setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
+          }
+          showAnswerLockAlert(
+            result.error ||
+              (result.alreadyClaimed
+                ? ALREADY_ANSWERING_ERROR
+                : ALREADY_ANSWERED_ERROR)
+          );
         } else {
           setLiveAnswerError(
             result.error || 'Could not submit your answer. Please try again.'
@@ -994,6 +1272,7 @@ export function LiveRoomScreen({
         return;
       }
 
+      claimedLockRef.current = null;
       setDismissedQuestionIds((prev) => ({ ...prev, [activeQ.id]: true }));
       setIsAnsweringLiveQ(false);
       setLiveAnswerDraft('');
@@ -1012,6 +1291,7 @@ export function LiveRoomScreen({
     }
 
     if (item.answerText?.trim()) {
+      claimedLockRef.current = null;
       setAnsweringChatQuestionId(null);
       setChatAnswerDraft('');
       setChatAnswerError('');
@@ -1032,11 +1312,17 @@ export function LiveRoomScreen({
       });
 
       if (!result.ok) {
-        if (result.alreadyAnswered) {
+        if (result.alreadyAnswered || result.alreadyClaimed) {
+          claimedLockRef.current = null;
           setAnsweringChatQuestionId(null);
           setChatAnswerDraft('');
           setChatAnswerError('');
-          showAnswerLockAlert(result.error || ALREADY_ANSWERED_ERROR);
+          showAnswerLockAlert(
+            result.error ||
+              (result.alreadyClaimed
+                ? ALREADY_ANSWERING_ERROR
+                : ALREADY_ANSWERED_ERROR)
+          );
         } else {
           setChatAnswerError(
             result.error || 'Could not submit your answer. Please try again.'
@@ -1045,6 +1331,7 @@ export function LiveRoomScreen({
         return;
       }
 
+      claimedLockRef.current = null;
       setAnsweringChatQuestionId(null);
       setChatAnswerDraft('');
       setChatAnswerError('');
@@ -1146,6 +1433,9 @@ export function LiveRoomScreen({
   const renderMessageCard = ({ item }: { item: LiveMessageItem }) => {
     const isDiscarded = item.status === 'discarded';
     const hasAnswer = Boolean(item.answerText && item.answerText.trim().length > 0);
+    const isClaimedByOther =
+      !hasAnswer && !isDiscarded && isClaimedByAnotherUser(item, deviceUserId);
+    const isClaimingThisCard = isClaimingAnswerId === item.id;
     const isAccepted =
       !isDiscarded &&
       (item.status === 'accepted' ||
@@ -1153,7 +1443,10 @@ export function LiveRoomScreen({
         item.votes >= VERIFIED_VOTE_THRESHOLD);
     const isVoteLocked = isAccepted && item.hasVoted;
     const canAnswerInChat =
-      !hasAnswer && !isDiscarded && item.senderId !== deviceUserId;
+      !hasAnswer &&
+      !isDiscarded &&
+      !isClaimedByOther &&
+      item.senderId !== deviceUserId;
     const isComposingChatAnswer =
       canAnswerInChat && answeringChatQuestionId === item.id;
 
@@ -1190,6 +1483,10 @@ export function LiveRoomScreen({
                 >
                   Answered
                 </Text>
+              </View>
+            ) : isClaimedByOther ? (
+              <View style={styles.answeringPill}>
+                <Text style={styles.answeringPillText}>Answering...</Text>
               </View>
             ) : null}
             {isAccepted ? (
@@ -1285,25 +1582,27 @@ export function LiveRoomScreen({
                   ? 'Accepted · Archived in Q&A'
                   : hasAnswer
                     ? 'Answered · Single-answer locked'
-                    : 'Open live question')}
+                    : isClaimedByOther
+                      ? item.answeringName
+                        ? `${item.answeringName} is answering...`
+                        : 'Someone is answering...'
+                      : 'Open live question')}
           </Text>
           <View style={styles.msgFooterActions}>
             {canAnswerInChat ? (
               <Pressable
-                style={
+                style={[
                   isComposingChatAnswer
                     ? styles.answerCancelBtn
-                    : styles.answerClaimBtn
-                }
+                    : styles.answerClaimBtn,
+                  isClaimingThisCard && styles.disabledBtn,
+                ]}
+                disabled={isClaimingThisCard}
                 onPress={() => {
                   if (isComposingChatAnswer) {
-                    setAnsweringChatQuestionId(null);
-                    setChatAnswerDraft('');
-                    setChatAnswerError('');
+                    handleCancelChatCardAnswer();
                   } else {
-                    setAnsweringChatQuestionId(item.id);
-                    setChatAnswerDraft('');
-                    setChatAnswerError('');
+                    void handleClaimChatCardAnswer(item);
                   }
                 }}
               >
@@ -1314,7 +1613,11 @@ export function LiveRoomScreen({
                       : styles.answerClaimBtnText
                   }
                 >
-                  {isComposingChatAnswer ? 'Cancel' : 'Answer'}
+                  {isClaimingThisCard
+                    ? '...'
+                    : isComposingChatAnswer
+                    ? 'Cancel'
+                    : 'Answer'}
                 </Text>
               </Pressable>
             ) : null}
@@ -1448,17 +1751,18 @@ export function LiveRoomScreen({
                     <FlatList
                       key={`grid-cols-${gridColumns}`}
                       data={displayedParticipants}
-                      extraData={`${profile.studyMode}-${profile.jurusan}-${cameraConfirmed}-${deskFacing}-${liveKitDiagText}-${Object.entries(
-                        videoTracksByUserId
-                      )
-                        .map(
-                          ([id, ref]) =>
-                            `${id}:${ref.publication.trackSid ?? ''}:${
-                              ref.publication.isMuted ? 'm' : 'a'
-                            }`
-                        )
-                        .sort()
-                        .join(',')}-${isFocused}-${room.title}-${gridCellWidth}`}
+                      extraData={{
+                        tracksVersion,
+                        videoTracksByUserId,
+                        studyMode: profile.studyMode,
+                        jurusan: profile.jurusan,
+                        cameraConfirmed,
+                        deskFacing,
+                        liveKitDiagText,
+                        isFocused,
+                        roomTitle: room.title,
+                        gridCellWidth,
+                      }}
                       numColumns={gridColumns}
                       keyExtractor={(item) => item.id}
                       renderItem={renderParticipantTile}
@@ -1467,8 +1771,8 @@ export function LiveRoomScreen({
                       showsVerticalScrollIndicator={false}
                       initialNumToRender={16}
                       maxToRenderPerBatch={16}
-                      windowSize={7}
-                      removeClippedSubviews={Platform.OS === 'android'}
+                      windowSize={9}
+                      removeClippedSubviews={false}
                     />
                   </View>
                 </View>
@@ -1483,6 +1787,12 @@ export function LiveRoomScreen({
                   ) : null}
                   <FlatList
                     data={newestLiveMessages}
+                    extraData={{
+                      answeringChatQuestionId,
+                      isClaimingAnswerId,
+                      isSubmittingLiveAnswer,
+                      remoteRoomMessages,
+                    }}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.listContent}
                     showsVerticalScrollIndicator={false}
@@ -1572,26 +1882,34 @@ export function LiveRoomScreen({
                         >
                           LIVE QUESTION · {incomingLiveQuestion.askerName}
                         </Text>
-                        {!isAnsweringLiveQ ? (
+                        {incomingQuestionClaimInfo.isClaimedByOther ? (
+                          <View style={styles.answeringPill}>
+                            <Text style={styles.answeringPillText}>
+                              Answering...
+                            </Text>
+                          </View>
+                        ) : !isAnsweringLiveQ ? (
                           <Pressable
-                            style={styles.answerClaimBtn}
-                            onPress={() => {
-                              setIsAnsweringLiveQ(true);
-                              setLiveAnswerError('');
-                            }}
+                            style={[
+                              styles.answerClaimBtn,
+                              isClaimingAnswerId === incomingLiveQuestion.id &&
+                                styles.disabledBtn,
+                            ]}
+                            disabled={
+                              isClaimingAnswerId === incomingLiveQuestion.id
+                            }
+                            onPress={() => void handleClaimFloatingQuestion()}
                           >
                             <Text style={styles.answerClaimBtnText}>
-                              Answer
+                              {isClaimingAnswerId === incomingLiveQuestion.id
+                                ? '...'
+                                : 'Answer'}
                             </Text>
                           </Pressable>
                         ) : (
                           <Pressable
                             style={styles.answerCancelBtn}
-                            onPress={() => {
-                              setIsAnsweringLiveQ(false);
-                              setLiveAnswerDraft('');
-                              setLiveAnswerError('');
-                            }}
+                            onPress={handleCancelFloatingQuestion}
                           >
                             <Text style={styles.answerCancelBtnText}>
                               Cancel
@@ -1604,7 +1922,8 @@ export function LiveRoomScreen({
                         {incomingLiveQuestion.text}
                       </Text>
 
-                      {isAnsweringLiveQ ? (
+                      {isAnsweringLiveQ &&
+                      !incomingQuestionClaimInfo.isClaimedByOther ? (
                         <View style={styles.liveAnswerComposer}>
                           <View style={styles.liveAnswerInputRow}>
                             <TextInput
@@ -1644,7 +1963,11 @@ export function LiveRoomScreen({
                         </View>
                       ) : (
                         <Text style={styles.floatingHintText}>
-                          Tap Answer to help your study group with this question.
+                          {incomingQuestionClaimInfo.isClaimedByOther
+                            ? incomingQuestionClaimInfo.claimedByName
+                              ? `${incomingQuestionClaimInfo.claimedByName} is currently typing an answer...`
+                              : 'Someone else is currently answering this question...'
+                            : 'Tap Answer to help your study group with this question.'}
                         </Text>
                       )}
                     </View>
@@ -2406,6 +2729,19 @@ const styles = StyleSheet.create({
   answeredBadgeText: {
     fontSize: 10,
     fontFamily: FONTS.extraBold,
+    color: COLORS.maroon,
+  },
+  answeringPill: {
+    backgroundColor: COLORS.butterYellowSoft,
+    borderWidth: 1,
+    borderColor: COLORS.butterYellowBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+  },
+  answeringPillText: {
+    fontSize: 10,
+    fontFamily: FONTS.bold,
     color: COLORS.maroon,
   },
   msgFooterActions: {

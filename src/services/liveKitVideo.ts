@@ -47,6 +47,10 @@ export interface LiveKitVideoSession {
     cameraMode: CameraPresenceMode,
     deskFacing?: 'front' | 'back'
   ) => Promise<void>;
+  recoverAfterForeground: (
+    cameraMode: CameraPresenceMode,
+    deskFacing?: 'front' | 'back'
+  ) => Promise<void>;
   disconnect: () => Promise<void>;
 }
 
@@ -343,9 +347,12 @@ async function fetchLiveKitToken(params: {
 }
 
 function collectActiveCameraTracks(room: Room): LiveRoomVideoTracksMap {
-  const tracks: LiveRoomVideoTracksMap = {};
+  const trackMap = new Map<string, LiveKitVideoTrackRef>();
 
   const attachCameraTrack = (participant: Participant) => {
+    const id = participant.identity?.trim();
+    if (!id) return;
+
     let pub: TrackPublication | undefined = participant.getTrackPublication(
       Track.Source.Camera
     );
@@ -359,20 +366,22 @@ function collectActiveCameraTracks(room: Room): LiveRoomVideoTracksMap {
       }
     }
     if (pub && pub.track && !pub.isMuted) {
-      tracks[participant.identity] = {
+      trackMap.set(id, {
         participant,
         publication: pub,
         source: pub.source || Track.Source.Camera,
-      };
+      });
     }
   };
 
   attachCameraTrack(room.localParticipant);
-  room.remoteParticipants.forEach((remote) => {
+  // Iterate over EVERY remote participant in the room (unlimited multi-peer)
+  for (const remote of room.remoteParticipants.values()) {
     attachCameraTrack(remote);
-  });
+  }
 
-  return tracks;
+  // Always return a brand-new immutable object snapshot so React re-renders all tiles
+  return Object.fromEntries(trackMap.entries());
 }
 
 function ensureSubscribedToRemoteParticipantVideos(
@@ -495,6 +504,56 @@ export async function ensureLiveKitCameraPermission(): Promise<{
   return inFlightCameraPermission;
 }
 
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Fully unpublishes and stops any local LiveKit camera track so Android/iOS
+ * releases the hardware Camera2/AVCapture session cleanly with no lingering lock.
+ */
+async function stopAndUnpublishLocalCamera(room: Room): Promise<boolean> {
+  let stoppedAnyTrack = false;
+
+  try {
+    await room.localParticipant.setCameraEnabled(false);
+  } catch (err) {
+    console.warn('[LiveKit] setCameraEnabled(false) warning:', err);
+  }
+
+  const videoPubs = Array.from(
+    room.localParticipant.videoTrackPublications.values()
+  );
+  for (const pub of videoPubs) {
+    if (pub.source && pub.source !== Track.Source.Camera) continue;
+    const localTrack = pub.track as LocalVideoTrack | undefined;
+    if (!localTrack) continue;
+    stoppedAnyTrack = true;
+    try {
+      await room.localParticipant.unpublishTrack(localTrack, true);
+    } catch (err) {
+      console.warn('[LiveKit] unpublishTrack warning:', err);
+    }
+    try {
+      localTrack.stop();
+    } catch {
+      // Ignore already-stopped track
+    }
+    try {
+      localTrack.mediaStreamTrack?.stop();
+    } catch {
+      // Ignore already-stopped underlying MediaStreamTrack
+    }
+  }
+
+  // Give Android Camera2 a brief settle window to release the hardware camera cleanly
+  if (stoppedAnyTrack && Platform.OS !== 'web') {
+    await sleepMs(160);
+  }
+
+  return stoppedAnyTrack;
+}
+
 /**
  * Connects the current device to the LiveKit WebRTC room matching `roomName`
  * (`general`, `major-*`, `course-*`, `interest-*`) with camera OFF by default.
@@ -520,6 +579,28 @@ export function connectLiveKitVideoRoom(params: {
     onDiagnosticsChange,
   } = params;
 
+  const cleanIdentity = identity.trim();
+  if (!cleanIdentity || cleanIdentity === 'current-user') {
+    const msg = 'invalid-identity';
+    console.error(
+      `[LiveKit] Refusing to connect without a unique device identity (got "${identity}").`
+    );
+    onConnectionStateChange?.('error', msg);
+    onDiagnosticsChange?.({
+      connectionState: 'error',
+      roomName,
+      remoteParticipantsCount: 0,
+      remoteVideoPubsCount: 0,
+      lastError: msg,
+    });
+    return {
+      roomName,
+      setCameraState: async () => {},
+      recoverAfterForeground: async () => {},
+      disconnect: async () => {},
+    };
+  }
+
   if (!isLiveKitConfigured()) {
     const msg = 'missing-env';
     console.warn(`[LiveKit] ${msg}`);
@@ -534,6 +615,7 @@ export function connectLiveKitVideoRoom(params: {
     return {
       roomName,
       setCameraState: async () => {},
+      recoverAfterForeground: async () => {},
       disconnect: async () => {},
     };
   }
@@ -552,26 +634,32 @@ export function connectLiveKitVideoRoom(params: {
     return {
       roomName,
       setCameraState: async () => {},
+      recoverAfterForeground: async () => {},
       disconnect: async () => {},
     };
   }
 
   let disposed = false;
   let isConnected = false;
+  let connectPromise: Promise<boolean> | null = null;
+  let cameraOpQueue: Promise<void> = Promise.resolve();
   let currentState: LiveKitConnectionState = 'connecting';
   let lastError = '';
   let pendingCameraMode: CameraPresenceMode = 'off';
   let pendingDeskFacing: 'front' | 'back' = 'back';
   let activeFacingMode: 'user' | 'environment' | null = null;
 
-  // Video-only study room (audio: false, never requests microphone permissions)
-  // adaptiveStream: false ensures remote tracks immediately send video frames
-  // without stalling on ViewPortDetector / FlatList measurements.
+  // Video-only multi-peer study room (audio: false, never requests microphone permissions).
+  // adaptiveStream: false, dynacast: false, and simulcast: false ensure ALL 3+ peers
+  // receive continuous video streams simultaneously without layer-pausing stalls.
   const room = new Room({
     adaptiveStream: false,
-    dynacast: true,
+    dynacast: false,
     videoCaptureDefaults: {
       resolution: VideoPresets.h540.resolution,
+    },
+    publishDefaults: {
+      simulcast: false,
     },
   });
 
@@ -600,25 +688,26 @@ export function connectLiveKitVideoRoom(params: {
     emitDiagnostics();
   };
 
+  const subscribeAllExistingRemoteVideos = () => {
+    for (const remote of room.remoteParticipants.values()) {
+      ensureSubscribedToRemoteParticipantVideos(remote, roomName);
+    }
+  };
+
   const emitTracks = (reason?: string) => {
     if (disposed) return;
     const tag = reason ?? 'update';
+    subscribeAllExistingRemoteVideos();
     const nextTracks = collectActiveCameraTracks(room);
     logRemoteParticipantDiagnostics(room, roomName, tag);
     console.log(
-      `[LiveKit] Active camera tracks (${tag}) room=${roomName}:`,
+      `[LiveKit] Active camera tracks (${tag}) room=${roomName} total=${Object.keys(nextTracks).length}:`,
       Object.entries(nextTracks).map(
         ([id, ref]) => `${id}:${ref.publication.trackSid || 'pending'}`
       )
     );
     onTracksChange(nextTracks);
     emitDiagnostics();
-  };
-
-  const subscribeAllExistingRemoteVideos = () => {
-    room.remoteParticipants.forEach((remote) => {
-      ensureSubscribedToRemoteParticipantVideos(remote, roomName);
-    });
   };
 
   room.on(RoomEvent.TrackPublished, (publication, participant) => {
@@ -641,6 +730,9 @@ export function connectLiveKitVideoRoom(params: {
       }
     }, 450);
   });
+  room.on(RoomEvent.TrackUnpublished, (_publication, participant) =>
+    emitTracks(`TrackUnpublished:${participant.identity}`)
+  );
   room.on(RoomEvent.TrackSubscribed, (_track, _pub, participant) =>
     emitTracks(`TrackSubscribed:${participant.identity}`)
   );
@@ -703,21 +795,87 @@ export function connectLiveKitVideoRoom(params: {
     }
   });
 
-  const applyCameraState = async (
+  const ensureRoomConnected = async (): Promise<boolean> => {
+    if (disposed) return false;
+    if (room.state === ConnectionState.Connected) {
+      isConnected = true;
+      return true;
+    }
+    if (connectPromise) {
+      return connectPromise;
+    }
+
+    connectPromise = (async () => {
+      try {
+        setConnState('connecting');
+        console.log(
+          `[LiveKit] connecting to ${LIVEKIT_URL} room=${roomName} identity=${cleanIdentity} platform=${Platform.OS}`
+        );
+        const token = await fetchLiveKitToken({
+          roomName,
+          identity: cleanIdentity,
+          name,
+        });
+        if (disposed) return false;
+
+        await room.connect(LIVEKIT_URL, token, { autoSubscribe: true });
+        if (disposed) {
+          await room.disconnect();
+          return false;
+        }
+
+        isConnected = true;
+        console.log(
+          `[LiveKit] connected room=${roomName} localIdentity=${room.localParticipant.identity} remotePeers=${room.remoteParticipants.size}`
+        );
+        setConnState('connected');
+        subscribeAllExistingRemoteVideos();
+        emitTracks('connected');
+        return true;
+      } catch (err) {
+        isConnected = false;
+        if (disposed) return false;
+        const msg = formatLiveKitError(err, 'Live video connection failed.');
+        console.error('[LiveKit] connect error:', msg, err);
+        setConnState('error', `connect: ${msg}`);
+        return false;
+      } finally {
+        connectPromise = null;
+      }
+    })();
+
+    return connectPromise;
+  };
+
+  const runApplyCameraState = async (
     cameraMode: CameraPresenceMode,
-    deskFacing: 'front' | 'back' = 'back'
+    deskFacing: 'front' | 'back' = 'back',
+    forceRestart = false
   ) => {
     pendingCameraMode = cameraMode;
     pendingDeskFacing = deskFacing;
-    if (disposed || !isConnected) return;
+    if (disposed) return;
 
     try {
       if (cameraMode === 'off') {
         activeFacingMode = null;
-        await room.localParticipant.setCameraEnabled(false);
+        lastError = '';
+        await stopAndUnpublishLocalCamera(room);
+        if (!disposed && room.state === ConnectionState.Connected) {
+          setConnState('connected');
+        }
         emitTracks('camera-off');
         return;
       }
+
+      // Clear any previous error immediately when retrying to turn the camera ON
+      lastError = '';
+      if (room.state === ConnectionState.Connected) {
+        setConnState('connected');
+      }
+
+      const connected = await ensureRoomConnected();
+      if (disposed || !connected) return;
 
       const permResult = await ensureLiveKitCameraPermission();
       if (!permResult.granted) {
@@ -740,29 +898,36 @@ export function connectLiveKitVideoRoom(params: {
       const existingVideoTrack = existingPub?.track as
         | LocalVideoTrack
         | undefined;
+      const trackReadyState = existingVideoTrack?.mediaStreamTrack?.readyState;
+      const hasHealthyTrack = Boolean(
+        existingVideoTrack &&
+          !existingPub?.isMuted &&
+          trackReadyState !== 'ended'
+      );
 
-      if (existingVideoTrack && !existingPub?.isMuted) {
-        if (activeFacingMode !== desiredFacing) {
-          console.log(
-            `[LiveKit] switching camera track facingMode=${desiredFacing} platform=${Platform.OS}`
-          );
-          if (Platform.OS === 'web') {
-            await existingVideoTrack.restartTrack({
-              facingMode: desiredFacing,
-              resolution: VideoPresets.h540.resolution,
-            });
-          } else {
-            // On Android/iOS react-native-webrtc, disabling and re-enabling
-            // guarantees Camera2 switches cleanly between front ('user') and rear ('environment').
-            await room.localParticipant.setCameraEnabled(false);
-            await room.localParticipant.setCameraEnabled(true, {
-              facingMode: desiredFacing,
-              resolution: VideoPresets.h540.resolution,
-            });
-          }
-          activeFacingMode = desiredFacing;
-        }
+      if (hasHealthyTrack && !forceRestart && activeFacingMode === desiredFacing) {
+        setConnState('connected');
+        emitTracks('camera-already-active');
+        return;
+      }
+
+      if (hasHealthyTrack && !forceRestart && Platform.OS === 'web') {
+        console.log(
+          `[LiveKit] restarting web camera track facingMode=${desiredFacing}`
+        );
+        await existingVideoTrack!.restartTrack({
+          facingMode: desiredFacing,
+          resolution: VideoPresets.h540.resolution,
+        });
+        activeFacingMode = desiredFacing;
       } else {
+        // On Android/iOS (or when recovering a stale/ended track), fully stop & unpublish
+        // any lingering local camera track first so Camera2 opens cleanly without errors.
+        if (existingVideoTrack || forceRestart || Platform.OS !== 'web') {
+          await stopAndUnpublishLocalCamera(room);
+          if (disposed) return;
+        }
+
         console.log(
           `[LiveKit] enabling camera track (video-only, no mic) facingMode=${desiredFacing} room=${roomName} platform=${Platform.OS}`
         );
@@ -776,62 +941,48 @@ export function connectLiveKitVideoRoom(params: {
       setConnState('connected');
       emitTracks('camera-on');
     } catch (err) {
+      activeFacingMode = null;
+      await stopAndUnpublishLocalCamera(room);
       const msg = formatLiveKitError(err, 'Unable to start live camera.');
       console.error('[LiveKit] setCameraState error:', msg, err);
       setConnState('error', `cam: ${msg}`);
     }
   };
 
-  setConnState('connecting');
-  console.log(
-    `[LiveKit] connecting to ${LIVEKIT_URL} room=${roomName} identity=${identity} platform=${Platform.OS}`
-  );
+  // Serialize camera state transitions so OFF -> ON or foreground recovery never races Camera2
+  const enqueueCameraOp = (
+    cameraMode: CameraPresenceMode,
+    deskFacing: 'front' | 'back' = 'back',
+    forceRestart = false
+  ): Promise<void> => {
+    pendingCameraMode = cameraMode;
+    pendingDeskFacing = deskFacing;
+    cameraOpQueue = cameraOpQueue
+      .catch(() => {})
+      .then(() => runApplyCameraState(cameraMode, deskFacing, forceRestart));
+    return cameraOpQueue;
+  };
 
   void (async () => {
-    try {
-      const token = await fetchLiveKitToken({ roomName, identity, name });
-      if (disposed) return;
-
-      await room.connect(LIVEKIT_URL, token, { autoSubscribe: true });
-      if (disposed) {
-        await room.disconnect();
-        return;
-      }
-
-      isConnected = true;
-      console.log(
-        `[LiveKit] connected room=${roomName} localIdentity=${room.localParticipant.identity} remotePeers=${room.remoteParticipants.size}`
-      );
-      setConnState('connected');
-      // Immediately subscribe to & collect any already-published remote video tracks
-      subscribeAllExistingRemoteVideos();
-      emitTracks('initial-connect');
-
-      // Apply whatever camera state the user confirmed while connecting (defaults to 'off')
-      if (pendingCameraMode !== 'off') {
-        await applyCameraState(pendingCameraMode, pendingDeskFacing);
-      }
-    } catch (err) {
-      if (disposed) return;
-      const msg = formatLiveKitError(err, 'Live video connection failed.');
-      console.error('[LiveKit] connect error:', msg, err);
-      setConnState('error', `connect: ${msg}`);
+    const connected = await ensureRoomConnected();
+    if (!connected || disposed) return;
+    if (pendingCameraMode !== 'off') {
+      await enqueueCameraOp(pendingCameraMode, pendingDeskFacing, false);
     }
   })();
 
   return {
     roomName,
-    setCameraState: applyCameraState,
+    setCameraState: (cameraMode, deskFacing = 'back') =>
+      enqueueCameraOp(cameraMode, deskFacing, false),
+    recoverAfterForeground: (cameraMode, deskFacing = 'back') =>
+      enqueueCameraOp(cameraMode, deskFacing, cameraMode !== 'off'),
     disconnect: async () => {
       if (disposed) return;
       disposed = true;
       isConnected = false;
       activeFacingMode = null;
-      try {
-        await room.localParticipant.setCameraEnabled(false);
-      } catch {
-        // Ignore teardown errors
-      }
+      await stopAndUnpublishLocalCamera(room);
       try {
         await room.disconnect();
       } catch {

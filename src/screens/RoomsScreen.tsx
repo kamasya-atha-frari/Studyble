@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Image,
   LayoutChangeEvent,
   Pressable,
   SafeAreaView,
@@ -10,6 +9,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import {
   ContainerBounds,
@@ -28,7 +28,7 @@ import {
   getMajorRoomId,
 } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
-import { RoomCategory, StudyProfileState, StudyRoom } from '../types/studyble';
+import { StudyProfileState, StudyRoom } from '../types/studyble';
 import { getDisplayedParticipantCount } from '../utils/ambientBots';
 
 interface RoomsScreenProps {
@@ -46,90 +46,26 @@ interface RoomsScreenProps {
   onResetTimer: () => void;
 }
 
-interface RoomCoverTheme {
-  uri: string;
-  fallbackBg: string;
-}
+const ROOM_BANNER_BG = '#F6C9D3';
+const ROOM_BANNER_ICON_COLOR = '#5A1120';
 
-interface CoverPresetOption {
-  id: string;
-  label: string;
-  uri: string;
-  fallbackBg: string;
-}
+type RoomBannerIconName =
+  | 'book-outline'
+  | 'briefcase-outline'
+  | 'laptop-outline'
+  | 'bulb-outline';
 
-const INTEREST_COVER_PRESETS: ReadonlyArray<CoverPresetOption> = [
-  {
-    id: 'art',
-    label: 'Art',
-    uri: 'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#EEDFD5',
-  },
-  {
-    id: 'food',
-    label: 'Food & Drink',
-    uri: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#EFE6D8',
-  },
-  {
-    id: 'sports',
-    label: 'Sports & Gym',
-    uri: 'https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#D8E3EC',
-  },
-  {
-    id: 'social',
-    label: 'Social Impact',
-    uri: 'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#DCE8E5',
-  },
-  {
-    id: 'reading',
-    label: 'Books',
-    uri: 'https://images.unsplash.com/photo-1513475382585-d06e58bcb0e0?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#F4E4DC',
-  },
-  {
-    id: 'music',
-    label: 'Music',
-    uri: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#E3DFEC',
-  },
-];
-
-const ROOM_COVER_BY_ID: Record<string, RoomCoverTheme> = {
-  general: {
-    uri: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#EFE6D8',
-  },
-};
-
-const ROOM_COVER_BY_CATEGORY: Record<RoomCategory, RoomCoverTheme> = {
-  Course: {
-    uri: 'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#DCE8E5',
-  },
-  General: {
-    uri: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
-    fallbackBg: '#EFE6D8',
-  },
-  Interest: {
-    uri: INTEREST_COVER_PRESETS[4].uri,
-    fallbackBg: INTEREST_COVER_PRESETS[4].fallbackBg,
-  },
-};
-
-function getRoomCover(room: StudyRoom): RoomCoverTheme {
-  if (room.coverImageUrl) {
-    const presetMatch = INTEREST_COVER_PRESETS.find(
-      (p) => p.uri === room.coverImageUrl
-    );
-    return {
-      uri: room.coverImageUrl,
-      fallbackBg: presetMatch?.fallbackBg ?? '#E8E3D9',
-    };
+function getRoomBannerIcon(room: StudyRoom): RoomBannerIconName {
+  if (Boolean(room.majorName) || room.id.startsWith('major-')) {
+    return 'briefcase-outline';
   }
-  return ROOM_COVER_BY_ID[room.id] ?? ROOM_COVER_BY_CATEGORY[room.category];
+  if (room.category === 'Course') {
+    return 'laptop-outline';
+  }
+  if (room.category === 'Interest') {
+    return 'bulb-outline';
+  }
+  return 'book-outline';
 }
 
 export function RoomsScreen({
@@ -148,7 +84,6 @@ export function RoomsScreen({
 }: RoomsScreenProps) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isFocused = useIsFocused();
-  const [failedCoverIds, setFailedCoverIds] = useState<Record<string, boolean>>({});
   const [liveCountBySharedId, setLiveCountBySharedId] = useState<
     Record<string, number>
   >({});
@@ -278,8 +213,7 @@ export function RoomsScreen({
   );
 
   const renderGridRoomCard = (item: StudyRoom) => {
-    const cover = getRoomCover(item);
-    const coverFailed = Boolean(failedCoverIds[item.id]);
+    const iconName = getRoomBannerIcon(item);
     const liveCount = getRoomLiveCount(item);
     return (
       <Pressable
@@ -293,20 +227,14 @@ export function RoomsScreen({
         accessibilityRole="button"
         accessibilityLabel={`Enter ${item.title}, ${liveCount} active`}
       >
-        <View style={[styles.coverWrap, { backgroundColor: cover.fallbackBg }]}>
-          {!coverFailed ? (
-            <Image
-              source={{ uri: cover.uri }}
-              style={styles.coverImage}
-              resizeMode="cover"
-              onError={() =>
-                setFailedCoverIds((prev) => ({
-                  ...prev,
-                  [item.id]: true,
-                }))
-              }
+        <View style={styles.coverWrap}>
+          <View style={styles.bannerIconCircle}>
+            <Ionicons
+              name={iconName}
+              size={26}
+              color={ROOM_BANNER_ICON_COLOR}
             />
-          ) : null}
+          </View>
           <View
             style={[
               styles.liveCountBadge,
@@ -368,8 +296,7 @@ export function RoomsScreen({
                   <Text style={styles.sectionEyebrow}>OPEN STUDY ROOM</Text>
                 </View>
                 {(() => {
-                  const cover = getRoomCover(generalOpenRoom);
-                  const coverFailed = Boolean(failedCoverIds[generalOpenRoom.id]);
+                  const iconName = getRoomBannerIcon(generalOpenRoom);
                   const liveCount = getRoomLiveCount(generalOpenRoom);
                   return (
                     <Pressable
@@ -382,25 +309,14 @@ export function RoomsScreen({
                       accessibilityRole="button"
                       accessibilityLabel={`Enter ${generalOpenRoom.title}, ${liveCount} active`}
                     >
-                      <View
-                        style={[
-                          styles.featuredCoverWrap,
-                          { backgroundColor: cover.fallbackBg },
-                        ]}
-                      >
-                        {!coverFailed ? (
-                          <Image
-                            source={{ uri: cover.uri }}
-                            style={styles.coverImage}
-                            resizeMode="cover"
-                            onError={() =>
-                              setFailedCoverIds((prev) => ({
-                                ...prev,
-                                [generalOpenRoom.id]: true,
-                              }))
-                            }
+                      <View style={styles.featuredCoverWrap}>
+                        <View style={styles.featuredBannerIconCircle}>
+                          <Ionicons
+                            name={iconName}
+                            size={30}
+                            color={ROOM_BANNER_ICON_COLOR}
                           />
-                        ) : null}
+                        </View>
                         <View
                           style={[
                             styles.liveCountBadge,
@@ -455,8 +371,7 @@ export function RoomsScreen({
 
               {userMajorRoom ? (
                 (() => {
-                  const cover = getRoomCover(userMajorRoom);
-                  const coverFailed = Boolean(failedCoverIds[userMajorRoom.id]);
+                  const iconName = getRoomBannerIcon(userMajorRoom);
                   const liveCount = getRoomLiveCount(userMajorRoom);
                   return (
                     <Pressable
@@ -470,25 +385,14 @@ export function RoomsScreen({
                       accessibilityRole="button"
                       accessibilityLabel={`Enter ${userMajorRoom.title} Major Room, ${liveCount} active`}
                     >
-                      <View
-                        style={[
-                          styles.featuredCoverWrap,
-                          { backgroundColor: cover.fallbackBg },
-                        ]}
-                      >
-                        {!coverFailed ? (
-                          <Image
-                            source={{ uri: cover.uri }}
-                            style={styles.coverImage}
-                            resizeMode="cover"
-                            onError={() =>
-                              setFailedCoverIds((prev) => ({
-                                ...prev,
-                                [userMajorRoom.id]: true,
-                              }))
-                            }
+                      <View style={styles.featuredCoverWrap}>
+                        <View style={styles.featuredBannerIconCircle}>
+                          <Ionicons
+                            name={iconName}
+                            size={30}
+                            color={ROOM_BANNER_ICON_COLOR}
                           />
-                        ) : null}
+                        </View>
                         <View style={styles.myMajorBadge}>
                           <Text style={styles.myMajorBadgeText}>My Major</Text>
                         </View>
@@ -743,6 +647,19 @@ const styles = StyleSheet.create({
   featuredCoverWrap: {
     width: '100%',
     height: 112,
+    backgroundColor: ROOM_BANNER_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  featuredBannerIconCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 253, 249, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(90, 17, 32, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   featuredCardBody: {
     flexDirection: 'row',
@@ -805,10 +722,19 @@ const styles = StyleSheet.create({
   coverWrap: {
     width: '100%',
     height: 104,
+    backgroundColor: ROOM_BANNER_BG,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  coverImage: {
-    width: '100%',
-    height: '100%',
+  bannerIconCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 253, 249, 0.56)',
+    borderWidth: 1,
+    borderColor: 'rgba(90, 17, 32, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   liveCountBadge: {
     position: 'absolute',

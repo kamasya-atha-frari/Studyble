@@ -64,40 +64,7 @@ export function getInterestRoomId(interestName: string): string {
   return `interest-${slug}`;
 }
 
-const MAJOR_COVER_BY_ID: Record<string, string> = {
-  'major-information-systems-management':
-    'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&w=700&q=80',
-  'major-computer-science':
-    'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=700&q=80',
-  'major-economics':
-    'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
-  'major-business':
-    'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&w=700&q=80',
-  'major-psychology':
-    'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80',
-  'major-mathematics':
-    'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
-  'major-statistics':
-    'https://images.unsplash.com/photo-1543286386-713bdd548da4?auto=format&fit=crop&w=700&q=80',
-  'major-visual-communication-design':
-    'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=700&q=80',
-};
-
-const FALLBACK_MAJOR_COVERS: ReadonlyArray<string> = [
-  'https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=700&q=80',
-  'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
-  'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
-];
-
-function getMajorCoverUrl(majorName: string, index = 0): string {
-  const id = getMajorRoomId(majorName);
-  return (
-    MAJOR_COVER_BY_ID[id] ??
-    FALLBACK_MAJOR_COVERS[index % FALLBACK_MAJOR_COVERS.length]
-  );
-}
-
-export function buildMajorLiveRoom(majorName: string, index = 0): StudyRoom {
+export function buildMajorLiveRoom(majorName: string, _index = 0): StudyRoom {
   const cleanMajor = majorName.trim();
   const id = getMajorRoomId(cleanMajor);
   return {
@@ -105,7 +72,6 @@ export function buildMajorLiveRoom(majorName: string, index = 0): StudyRoom {
     title: cleanMajor,
     category: 'General',
     majorName: cleanMajor,
-    coverImageUrl: getMajorCoverUrl(cleanMajor, index),
     activeStudents: 0,
     focusMinutes: 25,
     isJoined: false,
@@ -247,8 +213,6 @@ export const INITIAL_ROOMS: StudyRoom[] = [
     id: GENERAL_ROOM_ID,
     title: 'General Study Room',
     category: 'General',
-    coverImageUrl:
-      'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
     activeStudents: 0,
     focusMinutes: 25,
     isJoined: false,
@@ -634,11 +598,6 @@ function normalizeRooms(raw: unknown): StudyRoom[] {
           : majorName ?? translatedTitle,
       category,
       majorName,
-      coverImageUrl:
-        typeof item.coverImageUrl === 'string' && item.coverImageUrl.trim()
-          ? item.coverImageUrl.trim()
-          : seedMatch?.coverImageUrl ??
-            (majorName ? getMajorCoverUrl(majorName, i) : undefined),
       activeStudents:
         normalizedRoomId === GENERAL_ROOM_ID || Boolean(majorName)
           ? 0
@@ -953,18 +912,33 @@ export async function saveRegisteredUserProfiles(
   }
 }
 
+function createUniqueDeviceUserId(): string {
+  try {
+    if (
+      typeof globalThis !== 'undefined' &&
+      globalThis.crypto &&
+      typeof globalThis.crypto.randomUUID === 'function'
+    ) {
+      return `user-${globalThis.crypto.randomUUID()}`;
+    }
+  } catch {
+    // Fall back to timestamp + high-entropy random string
+  }
+  const randA = Math.random().toString(36).slice(2, 10);
+  const randB = Math.random().toString(36).slice(2, 10);
+  return `user-${Date.now().toString(36)}-${randA}${randB}`;
+}
+
 export async function getOrCreateDeviceUserId(): Promise<string> {
-  // On Web, prefer per-tab sessionStorage so two browser tabs on the same computer
+  // On Web, prefer per-tab sessionStorage so multiple browser tabs on the same computer
   // get distinct identities for both Firebase presence and LiveKit WebRTC.
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       const tabId = window.sessionStorage.getItem(KEYS.DEVICE_USER_ID);
-      if (tabId && tabId.trim().length > 0) {
+      if (tabId && tabId.trim().length > 0 && tabId.trim() !== 'current-user') {
         return tabId.trim();
       }
-      const generatedTabId = `user-${Date.now().toString(36)}-${Math.random()
-        .toString(36)
-        .slice(2, 10)}`;
+      const generatedTabId = createUniqueDeviceUserId();
       window.sessionStorage.setItem(KEYS.DEVICE_USER_ID, generatedTabId);
       return generatedTabId;
     }
@@ -974,18 +948,18 @@ export async function getOrCreateDeviceUserId(): Promise<string> {
 
   try {
     const existing = await AsyncStorage.getItem(KEYS.DEVICE_USER_ID);
-    if (existing && existing.trim().length > 0) {
+    if (
+      existing &&
+      existing.trim().length > 0 &&
+      existing.trim() !== 'current-user'
+    ) {
       return existing.trim();
     }
-    const generated = `user-${Date.now().toString(36)}-${Math.random()
-      .toString(36)
-      .slice(2, 10)}`;
+    const generated = createUniqueDeviceUserId();
     await AsyncStorage.setItem(KEYS.DEVICE_USER_ID, generated);
     return generated;
   } catch {
-    return `user-${Date.now().toString(36)}-${Math.random()
-      .toString(36)
-      .slice(2, 10)}`;
+    return createUniqueDeviceUserId();
   }
 }
 
@@ -1104,31 +1078,6 @@ export async function saveSavedAccounts(accounts: SavedAccount[]): Promise<void>
   }
 }
 
-const GENERATED_COVER_BY_CATEGORY: Record<RoomCategory, ReadonlyArray<string>> = {
-  General: [
-    'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=700&q=80',
-  ],
-  Course: [
-    'https://images.unsplash.com/photo-1517694712202-14dd9538aa97?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1509228468518-180dd4864904?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1454165804606-c3d57bc86b40?auto=format&fit=crop&w=700&q=80',
-  ],
-  Interest: [
-    'https://images.unsplash.com/photo-1513475382585-d06e58bcb0e0?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1513364776144-60967b0f800f?auto=format&fit=crop&w=700&q=80',
-    'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=700&q=80',
-  ],
-};
-
-function hashTitleIndex(value: string, modulo: number): number {
-  let hash = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    hash = (hash * 31 + value.charCodeAt(i)) % 100000;
-  }
-  return modulo > 0 ? hash % modulo : 0;
-}
-
 function dedupeCleanLabels(values: ReadonlyArray<string>): string[] {
   const seen = new Set<string>();
   const result: string[] = [];
@@ -1199,14 +1148,11 @@ function createOrReuseRoomForSelection(
 
   // 3. Provision a fresh deterministic room for this Course or Interest
   usedIds.add(canonicalId);
-  const covers = GENERATED_COVER_BY_CATEGORY[category];
-  const coverImageUrl = covers[hashTitleIndex(cleanTitle, covers.length)];
 
   return {
     id: canonicalId,
     title: cleanTitle,
     category,
-    coverImageUrl,
     activeStudents: 0,
     focusMinutes: 25,
     isJoined: true,
@@ -1268,7 +1214,6 @@ export function ensureRoomsForAcademicProfile(
         title: majorSeed.title,
         category: 'General',
         majorName: cleanMajor,
-        coverImageUrl: existingMajor.coverImageUrl ?? majorSeed.coverImageUrl,
         participants: [],
       });
     } else {

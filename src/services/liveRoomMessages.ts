@@ -1,6 +1,7 @@
 import {
   DataSnapshot,
   get,
+  onDisconnect,
   onValue,
   ref,
   runTransaction,
@@ -75,6 +76,9 @@ export interface StoredRoomMessageRecord {
   answererId?: string | null;
   answererName?: string | null;
   answeredAtMs?: number | null;
+  answeringBy?: string | null;
+  answeringName?: string | null;
+  answeringAt?: number | null;
   voteEndsAtMs?: number | null;
   status?: LiveAnswerStatus | null;
   upVotes?: number;
@@ -265,6 +269,18 @@ function parseRoomMessagesSnapshot(
       answererId,
       answererName,
       answeredAtMs,
+      answeringBy:
+        typeof rec.answeringBy === 'string' && rec.answeringBy.trim()
+          ? rec.answeringBy.trim()
+          : null,
+      answeringName:
+        typeof rec.answeringName === 'string' && rec.answeringName.trim()
+          ? rec.answeringName.trim()
+          : null,
+      answeringAt:
+        typeof rec.answeringAt === 'number' && Number.isFinite(rec.answeringAt)
+          ? rec.answeringAt
+          : null,
       voteEndsAtMs,
       liveAnswerStatus,
       upVotes,
@@ -338,9 +354,24 @@ export async function sendRoomMessageToFirebase(params: {
 export const ALREADY_ANSWERED_ERROR =
   'This question has already been answered by someone else.';
 
+export const ALREADY_ANSWERING_ERROR =
+  'Someone else is already answering this question.';
+
+/** Answer claim locks older than 2 minutes are treated as stale so abandoned locks auto-expire. */
+export const ANSWER_CLAIM_TTL_MS = 2 * 60 * 1000;
+
 export interface LiveAnswerSubmitResult {
   ok: boolean;
   alreadyAnswered?: boolean;
+  alreadyClaimed?: boolean;
+  error?: string;
+}
+
+export interface LiveAnswerClaimResult {
+  ok: boolean;
+  alreadyAnswered?: boolean;
+  alreadyClaimed?: boolean;
+  claimedByName?: string;
   error?: string;
 }
 
@@ -363,11 +394,232 @@ function recordAlreadyHasAnswer(rec: Record<string, unknown>): boolean {
   return false;
 }
 
+export function isClaimedByAnotherUser(
+  record: {
+    answeringBy?: unknown;
+    answeringAt?: unknown;
+  },
+  currentUserId: string,
+  nowMs = Date.now()
+): boolean {
+  const claimer =
+    typeof record.answeringBy === 'string' && record.answeringBy.trim().length > 0
+      ? record.answeringBy.trim()
+      : null;
+  if (!claimer || claimer === currentUserId.trim()) {
+    return false;
+  }
+  const claimedAt =
+    typeof record.answeringAt === 'number' && Number.isFinite(record.answeringAt)
+      ? record.answeringAt
+      : 0;
+  if (claimedAt > 0 && nowMs - claimedAt >= ANSWER_CLAIM_TTL_MS) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Atomically claims the typing/answering lock on `rooms/{sharedRoomId}/messages/{messageId}`
+ * the instant a participant taps **Answer**.
+ * Rejects if an answer already exists OR another participant holds a non-stale claim lock.
+ */
+export async function claimRoomAnswerLock(
+  roomId: string,
+  messageId: string,
+  userId: string,
+  userName: string
+): Promise<LiveAnswerClaimResult> {
+  if (!isFirebaseConfigured()) {
+    return { ok: true };
+  }
+  const db = getRealtimeDb();
+  if (!db) {
+    return { ok: true };
+  }
+
+  const cleanUserId = userId.trim();
+  const cleanUserName = userName.trim() || 'Student Member';
+  if (!cleanUserId || !messageId.trim()) {
+    return { ok: false, error: 'Unable to claim this question right now.' };
+  }
+
+  const normalizedRoomId = normalizeMessageRoomId(roomId);
+  const path = `rooms/${normalizedRoomId}/messages/${messageId}`;
+  const messageRef = ref(db, path);
+
+  try {
+    const preSnap = await get(messageRef);
+    const preVal = preSnap.exists() ? preSnap.val() : null;
+    const preRecord =
+      preVal && typeof preVal === 'object'
+        ? (preVal as Record<string, unknown>)
+        : null;
+
+    if (!preRecord) {
+      // Message may still be local-only / offline; allow opening composer
+      return { ok: true };
+    }
+
+    const preNow = Date.now();
+    if (recordAlreadyHasAnswer(preRecord)) {
+      return {
+        ok: false,
+        alreadyAnswered: true,
+        error: ALREADY_ANSWERED_ERROR,
+      };
+    }
+    if (isClaimedByAnotherUser(preRecord, cleanUserId, preNow)) {
+      return {
+        ok: false,
+        alreadyClaimed: true,
+        claimedByName:
+          typeof preRecord.answeringName === 'string'
+            ? preRecord.answeringName
+            : undefined,
+        error: ALREADY_ANSWERING_ERROR,
+      };
+    }
+
+    let abortReason: 'answered' | 'claimed' | null = null;
+    let claimedByName: string | undefined;
+
+    const txResult = await runTransaction(messageRef, (current) => {
+      const base =
+        current && typeof current === 'object'
+          ? (current as Record<string, unknown>)
+          : preRecord;
+
+      if (!base) {
+        return;
+      }
+
+      const now = Date.now();
+      if (recordAlreadyHasAnswer(base)) {
+        abortReason = 'answered';
+        return;
+      }
+      if (isClaimedByAnotherUser(base, cleanUserId, now)) {
+        abortReason = 'claimed';
+        claimedByName =
+          typeof base.answeringName === 'string' ? base.answeringName : undefined;
+        return;
+      }
+
+      abortReason = null;
+      return {
+        ...base,
+        answeringBy: cleanUserId,
+        answeringName: cleanUserName,
+        answeringAt: now,
+      };
+    });
+
+    if (abortReason === 'answered') {
+      return {
+        ok: false,
+        alreadyAnswered: true,
+        error: ALREADY_ANSWERED_ERROR,
+      };
+    }
+    if (abortReason === 'claimed') {
+      return {
+        ok: false,
+        alreadyClaimed: true,
+        claimedByName,
+        error: ALREADY_ANSWERING_ERROR,
+      };
+    }
+    if (!txResult.committed) {
+      return {
+        ok: false,
+        alreadyClaimed: true,
+        error: ALREADY_ANSWERING_ERROR,
+      };
+    }
+
+    // Auto-release the answering claim if this device disconnects unexpectedly mid-typing
+    try {
+      await onDisconnect(messageRef).update({
+        answeringBy: null,
+        answeringName: null,
+        answeringAt: null,
+      });
+    } catch {
+      // Ignore if onDisconnect is unavailable; 2-minute TTL still expires stale locks
+    }
+
+    console.log(`[LiveMessages] claim lock acquired -> ${path} (${cleanUserId})`);
+    return { ok: true };
+  } catch (err) {
+    const formatted = formatFirebaseMessageError(err, path);
+    console.error('[LiveMessages] claimRoomAnswerLock FAILED:', formatted);
+    return { ok: false, error: formatted };
+  }
+}
+
+/**
+ * Releases `answeringBy` / `answeringName` / `answeringAt` on
+ * `rooms/{sharedRoomId}/messages/{messageId}` ONLY if `userId` currently owns the lock.
+ */
+export async function releaseRoomAnswerLock(
+  roomId: string,
+  messageId: string,
+  userId: string
+): Promise<void> {
+  if (!isFirebaseConfigured() || !messageId.trim() || !userId.trim()) {
+    return;
+  }
+  const db = getRealtimeDb();
+  if (!db) return;
+
+  const cleanUserId = userId.trim();
+  const normalizedRoomId = normalizeMessageRoomId(roomId);
+  const path = `rooms/${normalizedRoomId}/messages/${messageId}`;
+  const messageRef = ref(db, path);
+
+  try {
+    try {
+      await onDisconnect(messageRef).cancel();
+    } catch {
+      // Ignore cancel error
+    }
+
+    const preSnap = await get(messageRef);
+    const preVal = preSnap.exists() ? preSnap.val() : null;
+    const preRecord =
+      preVal && typeof preVal === 'object'
+        ? (preVal as Record<string, unknown>)
+        : null;
+    if (!preRecord || preRecord.answeringBy !== cleanUserId) {
+      return;
+    }
+
+    await runTransaction(messageRef, (current) => {
+      const base =
+        current && typeof current === 'object'
+          ? (current as Record<string, unknown>)
+          : preRecord;
+      if (!base || base.answeringBy !== cleanUserId) {
+        return;
+      }
+      return {
+        ...base,
+        answeringBy: null,
+        answeringName: null,
+        answeringAt: null,
+      };
+    });
+    console.log(`[LiveMessages] claim lock released -> ${path}`);
+  } catch (err) {
+    console.warn('[LiveMessages] releaseRoomAnswerLock warning:', err);
+  }
+}
+
 /**
  * Atomically submits the ONLY allowed answer + 30-second voting deadline onto
  * `rooms/{sharedRoomId}/messages/{messageId}` via Firebase `runTransaction`.
- * If another participant has already answered this question, aborts without
- * overwriting and returns `{ ok: false, alreadyAnswered: true }`.
+ * Clears `answeringBy`/`answeringName`/`answeringAt` and locks permanently as Answered.
  */
 export async function submitRoomAnswerToFirebase(params: {
   roomId: string;
@@ -394,6 +646,12 @@ export async function submitRoomAnswerToFirebase(params: {
   const messageRef = ref(db, path);
 
   try {
+    try {
+      await onDisconnect(messageRef).cancel();
+    } catch {
+      // Ignore cancel error
+    }
+
     // Pre-fetch from server so we avoid RTDB's speculative-null abort pitfall
     const preSnap = await get(messageRef);
     const preVal = preSnap.exists() ? preSnap.val() : null;
@@ -407,6 +665,14 @@ export async function submitRoomAnswerToFirebase(params: {
         ok: false,
         alreadyAnswered: true,
         error: ALREADY_ANSWERED_ERROR,
+      };
+    }
+
+    if (preRecord && isClaimedByAnotherUser(preRecord, params.answererId, now)) {
+      return {
+        ok: false,
+        alreadyClaimed: true,
+        error: ALREADY_ANSWERING_ERROR,
       };
     }
 
@@ -424,6 +690,9 @@ export async function submitRoomAnswerToFirebase(params: {
       answererId: params.answererId,
       answererName: cleanName,
       answeredAtMs: now,
+      answeringBy: null,
+      answeringName: null,
+      answeringAt: null,
       voteEndsAtMs: params.voteEndsAtMs,
       status: 'voting' as const,
       upVotes: 0,
@@ -432,7 +701,7 @@ export async function submitRoomAnswerToFirebase(params: {
       resolutionNote: null,
     };
 
-    let abortedAlreadyAnswered = false;
+    let abortReason: 'answered' | 'claimed' | null = null;
     const txResult = await runTransaction(messageRef, (current) => {
       const base =
         current && typeof current === 'object'
@@ -445,22 +714,35 @@ export async function submitRoomAnswerToFirebase(params: {
       }
 
       if (recordAlreadyHasAnswer(base)) {
-        abortedAlreadyAnswered = true;
+        abortReason = 'answered';
         return;
       }
 
-      abortedAlreadyAnswered = false;
+      if (isClaimedByAnotherUser(base, params.answererId, Date.now())) {
+        abortReason = 'claimed';
+        return;
+      }
+
+      abortReason = null;
       return {
         ...base,
         ...answerPayload,
       };
     });
 
-    if (abortedAlreadyAnswered) {
+    if (abortReason === 'answered') {
       return {
         ok: false,
         alreadyAnswered: true,
         error: ALREADY_ANSWERED_ERROR,
+      };
+    }
+
+    if (abortReason === 'claimed') {
+      return {
+        ok: false,
+        alreadyClaimed: true,
+        error: ALREADY_ANSWERING_ERROR,
       };
     }
 
