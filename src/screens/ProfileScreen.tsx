@@ -19,6 +19,11 @@ import {
   getTodayVerifiedCount,
   isSubjectToDailyVerifiedCap,
 } from '../utils/progression';
+import {
+  PROFILE_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 export type ProfileSubScreen =
   | 'ManageProfile'
@@ -40,6 +45,7 @@ export function ProfileScreen({
   onSignOut,
   onResetAll,
 }: ProfileScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const [resetConfirmVisible, setResetConfirmVisible] =
     useState<boolean>(false);
   const badgeCount = profile.specialistBadges.length;
@@ -62,9 +68,18 @@ export function ProfileScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          isDesktopWeb && styles.containerDesktop,
+        ]}
         showsVerticalScrollIndicator={false}
       >
+        <View
+          style={[
+            styles.contentInner,
+            isDesktopWeb && styles.contentInnerDesktop,
+          ]}
+        >
         {/* Centered Circular Ring Avatar With ONLY Username Underneath */}
         <View style={styles.profileHeader}>
           <View style={styles.avatarOuterRing}>
@@ -116,6 +131,7 @@ export function ProfileScreen({
             <Pressable
               style={({ pressed }) => [
                 styles.folderRow,
+                webPointerStyle,
                 pressed && styles.folderRowPressed,
               ]}
               onPress={() => onNavigate('ManageProfile')}
@@ -147,6 +163,7 @@ export function ProfileScreen({
             <Pressable
               style={({ pressed }) => [
                 styles.folderRow,
+                webPointerStyle,
                 pressed && styles.folderRowPressed,
               ]}
               onPress={() => onNavigate('StudyReceipt')}
@@ -178,6 +195,7 @@ export function ProfileScreen({
             <Pressable
               style={({ pressed }) => [
                 styles.folderRow,
+                webPointerStyle,
                 pressed && styles.folderRowPressed,
               ]}
               onPress={() => onNavigate('ProAtCertification')}
@@ -211,6 +229,7 @@ export function ProfileScreen({
             <Pressable
               style={({ pressed }) => [
                 styles.folderRow,
+                webPointerStyle,
                 pressed && styles.folderRowPressed,
               ]}
               onPress={() => onNavigate('PrivacySettings')}
@@ -242,6 +261,7 @@ export function ProfileScreen({
             <Pressable
               style={({ pressed }) => [
                 styles.folderRow,
+                webPointerStyle,
                 pressed && styles.folderRowPressed,
               ]}
               onPress={() => onNavigate('ProfileFAQ')}
@@ -278,6 +298,7 @@ export function ProfileScreen({
               <Pressable
                 style={({ pressed }) => [
                   styles.signOutBtn,
+                  webPointerStyle,
                   pressed && styles.actionBtnPressed,
                 ]}
                 onPress={onSignOut}
@@ -297,6 +318,7 @@ export function ProfileScreen({
               <Pressable
                 style={({ pressed }) => [
                   styles.resetBtn,
+                  webPointerStyle,
                   pressed && styles.actionBtnPressed,
                 ]}
                 onPress={() => setResetConfirmVisible(true)}
@@ -313,6 +335,7 @@ export function ProfileScreen({
             </View>
           </SectionCard>
         </View>
+        </View>
       </ScrollView>
 
       {/* Reset Demo Data Confirmation Modal */}
@@ -323,7 +346,9 @@ export function ProfileScreen({
         onRequestClose={() => setResetConfirmVisible(false)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <View
+            style={[styles.modalCard, isDesktopWeb && styles.modalCardDesktop]}
+          >
             <Text style={styles.modalEyebrow}>LOCAL STORAGE</Text>
             <Text style={styles.modalTitle}>Reset Local Demo Data?</Text>
             <Text style={styles.modalBody}>
@@ -332,13 +357,13 @@ export function ProfileScreen({
             </Text>
             <View style={styles.modalActions}>
               <Pressable
-                style={styles.modalCancelBtn}
+                style={[styles.modalCancelBtn, webPointerStyle]}
                 onPress={() => setResetConfirmVisible(false)}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </Pressable>
               <Pressable
-                style={styles.modalDangerBtn}
+                style={[styles.modalDangerBtn, webPointerStyle]}
                 onPress={() => {
                   setResetConfirmVisible(false);
                   onResetAll();
@@ -360,10 +385,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   container: {
+    flexGrow: 1,
     paddingHorizontal: 16,
     paddingTop: 22,
     paddingBottom: 34,
+  },
+  containerDesktop: {
+    paddingHorizontal: 24,
+  },
+  contentInner: {
+    width: '100%',
     gap: 18,
+  },
+  contentInnerDesktop: {
+    maxWidth: PROFILE_MAX_WIDTH,
+    alignSelf: 'center',
   },
   profileHeader: {
     alignSelf: 'center',
@@ -580,6 +616,11 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
     padding: 18,
     gap: 10,
+  },
+  modalCardDesktop: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
   },
   modalEyebrow: {
     fontSize: 10,

@@ -11,6 +11,7 @@ import { CameraType, CameraView, useCameraPermissions } from 'expo-camera';
 import type { LiveKitVideoTrackRef } from '../services/liveKitVideo';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyMode, StudyParticipant } from '../types/studyble';
+import { webPointerStyle } from '../utils/responsive';
 import { LiveKitVideoTile } from './LiveKitVideoTile';
 
 const MAX_GOAL_LENGTH = 20;
@@ -306,6 +307,7 @@ export function StudyParticipantCard({
                 <Pressable
                   style={[
                     styles.permissionBtn,
+                    webPointerStyle,
                     compact && styles.permissionBtnCompact,
                   ]}
                   onPress={handleRequestCameraPermission}
@@ -357,7 +359,11 @@ export function StudyParticipantCard({
 
           {participant.isCurrentUser && hasLiveVideoFeed && isLocalDeskActive ? (
             <Pressable
-              style={[styles.flipBtn, compact && styles.flipBtnCompact]}
+              style={[
+                styles.flipBtn,
+                webPointerStyle,
+                compact && styles.flipBtnCompact,
+              ]}
               onPress={handleFlipDeskCamera}
               hitSlop={6}
               accessibilityLabel="Flip desk camera between front and back"
@@ -475,6 +481,7 @@ export function StudyParticipantCard({
                 <Pressable
                   style={[
                     styles.goalSaveBtn,
+                    webPointerStyle,
                     compact && styles.goalSaveBtnCompact,
                   ]}
                   onPress={handleSaveGoal}
@@ -505,7 +512,7 @@ export function StudyParticipantCard({
                   {participant.currentGoal}
                 </Text>
                 <Pressable
-                  style={styles.goalEditBtn}
+                  style={[styles.goalEditBtn, webPointerStyle]}
                   onPress={handleStartEditGoal}
                   hitSlop={6}
                   accessibilityRole="button"
@@ -542,6 +549,7 @@ export function StudyParticipantCard({
         <Pressable
           style={[
             styles.askBtn,
+            webPointerStyle,
             compact && styles.askBtnCompact,
             isOnCooldown && styles.askBtnCooldown,
           ]}

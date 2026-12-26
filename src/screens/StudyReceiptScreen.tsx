@@ -14,6 +14,11 @@ import { captureRef } from 'react-native-view-shot';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
 import { getProgressionInfo } from '../utils/progression';
+import {
+  PROFILE_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 interface StudyReceiptScreenProps {
   profile: StudyProfileState;
@@ -28,6 +33,7 @@ export function StudyReceiptScreen({
   questionsCount,
   onBack,
 }: StudyReceiptScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const receiptCardRef = useRef<React.ComponentRef<typeof View>>(null);
   const [isSharing, setIsSharing] = useState<boolean>(false);
   const [shareFeedback, setShareFeedback] = useState<string>('');
@@ -130,10 +136,13 @@ export function StudyReceiptScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          isDesktopWeb && styles.containerDesktop,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <Pressable style={styles.backBtn} onPress={onBack}>
+        <Pressable style={[styles.backBtn, webPointerStyle]} onPress={onBack}>
           <Text style={styles.backText}>← Back</Text>
         </Pressable>
 
@@ -265,10 +274,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   container: {
+    width: '100%',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 32,
     gap: 12,
+  },
+  containerDesktop: {
+    maxWidth: PROFILE_MAX_WIDTH,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
   },
   backBtn: {
     alignSelf: 'flex-start',

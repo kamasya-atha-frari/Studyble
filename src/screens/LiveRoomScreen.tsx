@@ -13,7 +13,6 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import {
@@ -90,6 +89,11 @@ import {
   getProgressionInfo,
   sortParticipantsByWeeklyContribution,
 } from '../utils/progression';
+import {
+  LIVE_ROOM_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 interface LiveRoomScreenProps {
   room: StudyRoom | undefined;
@@ -163,7 +167,8 @@ export function LiveRoomScreen({
   onResetTimer,
   onOpenBreakGame,
 }: LiveRoomScreenProps) {
-  const { width, height } = useWindowDimensions();
+  const { width, height, isDesktopOrTablet, isDesktopWeb, liveRoomColumns } =
+    useResponsiveLayout();
   const isFocused = useIsFocused();
   const navigation = useNavigation();
 
@@ -1002,12 +1007,15 @@ export function LiveRoomScreen({
     );
   }
 
-  const pageWidth = Math.min(Math.max(300, width - 16), 680);
-  const gridColumns = pageWidth >= 420 ? 4 : 3;
-  const gridGap = 6;
+  const gridColumns = liveRoomColumns;
+  const gridGap = isDesktopOrTablet ? 10 : 8;
+  const pageWidth = isDesktopOrTablet
+    ? Math.min(LIVE_ROOM_MAX_WIDTH, Math.max(320, width - 32))
+    : Math.max(288, width - 20);
   const gridCellWidth = Math.floor(
     (pageWidth - gridGap * (gridColumns - 1)) / gridColumns
   );
+  const useCompactTile = gridCellWidth < 165;
 
   const handleLeave = () => {
     releaseActiveClaimLock();
@@ -1413,7 +1421,7 @@ export function LiveRoomScreen({
         <StudyParticipantCard
           participant={item}
           roomTitle={room.title}
-          compact
+          compact={useCompactTile}
           isScreenFocused={isFocused}
           isTopContributor={topContributorIds.has(item.id)}
           isOnCooldown={cooldownMs > 0}
@@ -1552,6 +1560,7 @@ export function LiveRoomScreen({
               <Pressable
                 style={[
                   styles.liveAnswerSubmitBtn,
+                  webPointerStyle,
                   isSubmittingLiveAnswer && styles.disabledBtn,
                 ]}
                 onPress={() => void handleSubmitChatCardAnswer(item)}
@@ -1595,6 +1604,7 @@ export function LiveRoomScreen({
                   isComposingChatAnswer
                     ? styles.answerCancelBtn
                     : styles.answerClaimBtn,
+                  webPointerStyle,
                   isClaimingThisCard && styles.disabledBtn,
                 ]}
                 disabled={isClaimingThisCard}
@@ -1625,6 +1635,7 @@ export function LiveRoomScreen({
               <Pressable
                 style={[
                   styles.voteBtn,
+                  webPointerStyle,
                   item.hasVoted && styles.voteBtnActive,
                   isVoteLocked && styles.voteBtnLocked,
                 ]}
@@ -1664,10 +1675,13 @@ export function LiveRoomScreen({
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.container}>
+        <View style={[styles.container, isDesktopWeb && styles.containerDesktop]}>
           {/* Minimal Top Header: Leave, Room Title, Rank & Level (no points, no participant count) */}
           <View style={styles.minimalTopBar}>
-            <Pressable style={styles.leaveBtn} onPress={handleLeave}>
+            <Pressable
+              style={[styles.leaveBtn, webPointerStyle]}
+              onPress={handleLeave}
+            >
               <Text style={styles.leaveBtnText}>← Leave</Text>
             </Pressable>
 
@@ -1766,8 +1780,11 @@ export function LiveRoomScreen({
                       numColumns={gridColumns}
                       keyExtractor={(item) => item.id}
                       renderItem={renderParticipantTile}
-                      columnWrapperStyle={styles.gridRow}
-                      contentContainerStyle={styles.gridPageContent}
+                      columnWrapperStyle={[styles.gridRow, { gap: gridGap }]}
+                      contentContainerStyle={[
+                        styles.gridPageContent,
+                        { gap: gridGap },
+                      ]}
                       showsVerticalScrollIndicator={false}
                       initialNumToRender={16}
                       maxToRenderPerBatch={16}
@@ -1823,7 +1840,10 @@ export function LiveRoomScreen({
                         onSubmitEditing={handleSend}
                         returnKeyType="send"
                       />
-                      <Pressable style={styles.sendBtn} onPress={handleSend}>
+                      <Pressable
+                        style={[styles.sendBtn, webPointerStyle]}
+                        onPress={handleSend}
+                      >
                         <Text style={styles.sendBtnText}>Send</Text>
                       </Pressable>
                     </View>
@@ -1892,6 +1912,7 @@ export function LiveRoomScreen({
                           <Pressable
                             style={[
                               styles.answerClaimBtn,
+                              webPointerStyle,
                               isClaimingAnswerId === incomingLiveQuestion.id &&
                                 styles.disabledBtn,
                             ]}
@@ -1908,7 +1929,7 @@ export function LiveRoomScreen({
                           </Pressable>
                         ) : (
                           <Pressable
-                            style={styles.answerCancelBtn}
+                            style={[styles.answerCancelBtn, webPointerStyle]}
                             onPress={handleCancelFloatingQuestion}
                           >
                             <Text style={styles.answerCancelBtnText}>
@@ -2047,6 +2068,7 @@ export function LiveRoomScreen({
                             <Pressable
                               style={[
                                 styles.voteChoiceBtn,
+                                webPointerStyle,
                                 activeDisplayedAnswer.userVote === 'up' &&
                                 styles.voteChoiceUpActive,
                               ]}
@@ -2073,6 +2095,7 @@ export function LiveRoomScreen({
                             <Pressable
                               style={[
                                 styles.voteChoiceBtn,
+                                webPointerStyle,
                                 activeDisplayedAnswer.userVote === 'down' &&
                                 styles.voteChoiceDownActive,
                               ]}
@@ -2143,10 +2166,19 @@ export function LiveRoomScreen({
           ) : null}
 
           {/* Compact Centered Bottom Tools Bar: Camera, Desk, Ambient, Chat */}
-          <View style={styles.bottomDock}>
+          <View
+            style={[
+              styles.bottomDock,
+              isDesktopOrTablet && styles.bottomDockDesktop,
+            ]}
+          >
             {/* 1. Camera (Front Face) */}
             <Pressable
-              style={[styles.dockItem, isFaceActive && styles.dockItemActive]}
+              style={[
+                styles.dockItem,
+                webPointerStyle,
+                isFaceActive && styles.dockItemActive,
+              ]}
               onPress={() => handleToggleCameraTool('face')}
               accessibilityRole="button"
               accessibilityLabel={
@@ -2167,7 +2199,11 @@ export function LiveRoomScreen({
 
             {/* 2. Desk Camera */}
             <Pressable
-              style={[styles.dockItem, isDeskActive && styles.dockItemActive]}
+              style={[
+                styles.dockItem,
+                webPointerStyle,
+                isDeskActive && styles.dockItemActive,
+              ]}
               onPress={() => handleToggleCameraTool('desk')}
               accessibilityRole="button"
               accessibilityLabel={
@@ -2190,6 +2226,7 @@ export function LiveRoomScreen({
             <Pressable
               style={[
                 styles.dockItem,
+                webPointerStyle,
                 (mixerExpanded || hasAmbientOn) && styles.dockItemActive,
               ]}
               onPress={() => setMixerExpanded((prev) => !prev)}
@@ -2210,7 +2247,11 @@ export function LiveRoomScreen({
 
             {/* 4. Live Questions Chat */}
             <Pressable
-              style={[styles.dockItem, isChatOpen && styles.dockItemActive]}
+              style={[
+                styles.dockItem,
+                webPointerStyle,
+                isChatOpen && styles.dockItemActive,
+              ]}
               onPress={() => {
                 setMixerExpanded(false);
                 setActiveView((prev) => (prev === 'grid' ? 'live' : 'grid'));
@@ -2315,10 +2356,16 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    paddingHorizontal: 8,
+    width: '100%',
+    paddingHorizontal: 10,
     paddingTop: 8,
     paddingBottom: 8,
     gap: 8,
+  },
+  containerDesktop: {
+    maxWidth: LIVE_ROOM_MAX_WIDTH + 32,
+    alignSelf: 'center',
+    paddingHorizontal: 16,
   },
   minimalTopBar: {
     flexDirection: 'row',
@@ -2977,19 +3024,24 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     width: '100%',
     maxWidth: 420,
-    gap: 6,
+    gap: 8,
     backgroundColor: COLORS.navy,
     borderRadius: 18,
     paddingHorizontal: 8,
-    paddingVertical: 6,
+    paddingVertical: 7,
+  },
+  bottomDockDesktop: {
+    maxWidth: 480,
+    paddingHorizontal: 10,
   },
   dockItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 52,
-    paddingVertical: 6,
-    paddingHorizontal: 6,
+    minWidth: 56,
+    minHeight: 46,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
     borderRadius: 12,
     backgroundColor: COLORS.navySoft,
     gap: 2,

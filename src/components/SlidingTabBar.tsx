@@ -11,6 +11,11 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { COLORS, FONTS } from '../theme/tokens';
+import {
+  TAB_BAR_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 type IoniconName = React.ComponentProps<typeof Ionicons>['name'];
 
@@ -31,6 +36,7 @@ export function SlidingTabBar({
   navigation,
 }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { isDesktopWeb } = useResponsiveLayout();
   const [barWidth, setBarWidth] = useState<number>(0);
 
   const translateX = useRef(new Animated.Value(0)).current;
@@ -97,7 +103,10 @@ export function SlidingTabBar({
         { paddingBottom: Math.max(insets.bottom, 10) },
       ]}
     >
-      <View style={styles.pillBar} onLayout={handleBarLayout}>
+      <View
+        style={[styles.pillBar, isDesktopWeb && styles.pillBarDesktop]}
+        onLayout={handleBarLayout}
+      >
         {/* Animated Sliding Circular Active Indicator + Warm Layered Halo */}
         {slotWidth > 0 ? (
           <Animated.View
@@ -159,7 +168,7 @@ export function SlidingTabBar({
           return (
             <Pressable
               key={route.key}
-              style={styles.tabSlot}
+              style={[styles.tabSlot, webPointerStyle]}
               onPress={handlePress}
               onLongPress={handleLongPress}
               accessibilityRole="tab"
@@ -200,6 +209,7 @@ const styles = StyleSheet.create({
   pillBar: {
     flexDirection: 'row',
     alignItems: 'center',
+    width: '100%',
     backgroundColor: COLORS.maroon,
     borderRadius: 34,
     borderWidth: 1,
@@ -211,6 +221,10 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
     elevation: 8,
+  },
+  pillBarDesktop: {
+    maxWidth: TAB_BAR_MAX_WIDTH,
+    alignSelf: 'center',
   },
   indicatorTrackSlot: {
     position: 'absolute',

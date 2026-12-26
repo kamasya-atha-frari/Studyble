@@ -19,6 +19,11 @@ import {
   QNA_VERIFIED_ANSWER_POINTS,
   VerificationResult,
 } from '../utils/progression';
+import {
+  CONTENT_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 interface QuestionDetailScreenProps {
   question: QuestionItem | undefined;
@@ -37,6 +42,7 @@ export function QuestionDetailScreen({
   onVerifyAnswer,
   onBack,
 }: QuestionDetailScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const [answerText, setAnswerText] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [verifyNotice, setVerifyNotice] = useState<string>('');
@@ -44,8 +50,10 @@ export function QuestionDetailScreen({
   if (!question) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.container}>
-          <Pressable style={styles.backBtn} onPress={onBack}>
+        <View
+          style={[styles.container, isDesktopWeb && styles.containerDesktop]}
+        >
+          <Pressable style={[styles.backBtn, webPointerStyle]} onPress={onBack}>
             <Text style={styles.backText}>← Back to Q&A</Text>
           </Pressable>
           <EmptyStateBox
@@ -95,8 +103,10 @@ export function QuestionDetailScreen({
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.container}>
-          <Pressable style={styles.backBtn} onPress={onBack}>
+        <View
+          style={[styles.container, isDesktopWeb && styles.containerDesktop]}
+        >
+          <Pressable style={[styles.backBtn, webPointerStyle]} onPress={onBack}>
             <Text style={styles.backText}>← Back to Q&A</Text>
           </Pressable>
 
@@ -226,9 +236,15 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
+    width: '100%',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 12,
+  },
+  containerDesktop: {
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
   },
   backBtn: {
     alignSelf: 'flex-start',

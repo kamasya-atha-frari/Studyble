@@ -18,6 +18,11 @@ import {
   PRIVATE_HELP_REWARD_POINTS,
   QNA_VERIFIED_ANSWER_POINTS,
 } from '../utils/progression';
+import {
+  PROFILE_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 if (
   Platform.OS === 'android' &&
@@ -40,6 +45,7 @@ interface FAQItem {
 export function ProfileFAQScreen({
   onBack,
 }: ProfileFAQScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const faqItems: ReadonlyArray<FAQItem> = useMemo(
@@ -106,10 +112,13 @@ export function ProfileFAQScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          isDesktopWeb && styles.containerDesktop,
+        ]}
         showsVerticalScrollIndicator={false}
       >
-        <Pressable style={styles.backBtn} onPress={onBack}>
+        <Pressable style={[styles.backBtn, webPointerStyle]} onPress={onBack}>
           <Text style={styles.backText}>← Back</Text>
         </Pressable>
 
@@ -179,10 +188,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   container: {
+    width: '100%',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 112,
     gap: 12,
+  },
+  containerDesktop: {
+    maxWidth: PROFILE_MAX_WIDTH,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
   },
   backBtn: {
     alignSelf: 'flex-start',

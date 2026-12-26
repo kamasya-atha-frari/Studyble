@@ -3,21 +3,30 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
+  StyleProp,
   StyleSheet,
   Text,
   TextInput,
+  TouchableWithoutFeedback,
   View,
+  ViewStyle,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { SectionCard } from '../components/SectionCard';
 import { validateUsernameFormat } from '../services/usernameRegistry';
 import { ACADEMIC_MAJOR_OPTIONS } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
+import {
+  ONBOARDING_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 export type OnboardingStep = 'welcome' | 'major' | 'courses' | 'interests';
 export type WelcomeEntryMode = 'signup' | 'signin';
@@ -142,6 +151,23 @@ const INTEREST_OPTIONS: ReadonlyArray<string> = [
   'Photography',
 ];
 
+function DismissKeyboardContainer({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  if (Platform.OS === 'web') {
+    return <View style={style}>{children}</View>;
+  }
+  return (
+    <TouchableWithoutFeedback onPress={Keyboard.dismiss} accessible={false}>
+      <View style={style}>{children}</View>
+    </TouchableWithoutFeedback>
+  );
+}
+
 export function OnboardingFlowScreen({
   initialStep = 'welcome',
   initialUsername = '',
@@ -149,6 +175,7 @@ export function OnboardingFlowScreen({
   onSignInExistingUser,
   onCompleteNewUserSetup,
 }: OnboardingFlowScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const [step, setStep] = useState<OnboardingStep>(initialStep);
   const [entryMode, setEntryMode] = useState<WelcomeEntryMode>(
     initialUsername.trim().length > 0 ? 'signin' : 'signup'
@@ -364,151 +391,161 @@ export function OnboardingFlowScreen({
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <ScrollView
             contentContainerStyle={styles.welcomeScrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <Animated.View
+            <DismissKeyboardContainer
               style={[
-                styles.heroHeader,
-                {
-                  opacity: heroOpacity,
-                  transform: [{ scale: heroScale }],
-                },
+                styles.welcomeInner,
+                isDesktopWeb && styles.desktopCenterWrap,
               ]}
             >
-              <View style={styles.splashBadge}>
-                <Text style={styles.splashBadgeText}>STUDY CO-WORKING</Text>
-              </View>
-              <Text style={styles.splashWordmark}>studyble</Text>
-              <Text style={styles.splashTagline}>
-                Calm virtual study rooms, shared focus blocks & friendly peer
-                Q&A
-              </Text>
-            </Animated.View>
-
-            <SectionCard style={styles.card}>
-              <View style={styles.modeSwitchRow}>
-                <Pressable
-                  style={[
-                    styles.modeTabBtn,
-                    entryMode === 'signup' && styles.modeTabBtnActive,
-                  ]}
-                  onPress={() => {
-                    if (isSubmitting) return;
-                    setEntryMode('signup');
-                    setUsernameError('');
-                  }}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: entryMode === 'signup' }}
-                >
-                  <Text
-                    style={[
-                      styles.modeTabText,
-                      entryMode === 'signup' && styles.modeTabTextActive,
-                    ]}
-                  >
-                    Create Username
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[
-                    styles.modeTabBtn,
-                    entryMode === 'signin' && styles.modeTabBtnActive,
-                  ]}
-                  onPress={() => {
-                    if (isSubmitting) return;
-                    setEntryMode('signin');
-                    setUsernameError('');
-                  }}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: entryMode === 'signin' }}
-                >
-                  <Text
-                    style={[
-                      styles.modeTabText,
-                      entryMode === 'signin' && styles.modeTabTextActive,
-                    ]}
-                  >
-                    Sign In
-                  </Text>
-                </Pressable>
-              </View>
-
-              <Text style={styles.sectionEyebrow}>
-                {entryMode === 'signup' ? 'NEW ACCOUNT' : 'RETURNING MEMBER'}
-              </Text>
-              <Text style={styles.cardTitle}>
-                {entryMode === 'signup'
-                  ? 'Create a unique username'
-                  : 'Sign in with username'}
-              </Text>
-              <Text style={styles.helperText}>
-                {entryMode === 'signup'
-                  ? 'Pick a unique username to reserve your Studyble profile, then select your Major, Courses, and Interests.'
-                  : 'Enter your existing Studyble username to restore your saved profile and jump straight into Study Rooms.'}
-              </Text>
-
-              <Text style={styles.fieldLabel}>Username</Text>
-              <TextInput
-                style={[styles.input, usernameError ? styles.inputError : null]}
-                value={username}
-                onChangeText={(text) => {
-                  setUsername(text);
-                  if (usernameError) setUsernameError('');
-                }}
-                placeholder={
-                  entryMode === 'signup'
-                    ? 'Enter a unique username'
-                    : 'Enter your username'
-                }
-                placeholderTextColor={COLORS.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                editable={!isSubmitting}
-                returnKeyType="done"
-                onSubmitEditing={() => void handleSubmitUsername()}
-                accessibilityLabel="Username"
-              />
-
-              {usernameError ? (
-                <Text style={styles.errorText}>{usernameError}</Text>
-              ) : null}
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.primaryButterBtn,
-                  isSubmitting && styles.btnDisabled,
-                  pressed && !isSubmitting && styles.btnPressed,
+              <Animated.View
+                style={[
+                  styles.heroHeader,
+                  {
+                    opacity: heroOpacity,
+                    transform: [{ scale: heroScale }],
+                  },
                 ]}
-                onPress={() => void handleSubmitUsername()}
-                disabled={isSubmitting}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  entryMode === 'signup' ? 'Create Username' : 'Sign In'
-                }
               >
-                {isSubmitting ? (
-                  <View style={styles.btnLoadingRow}>
-                    <ActivityIndicator size="small" color={COLORS.maroon} />
+                <View style={styles.splashBadge}>
+                  <Text style={styles.splashBadgeText}>STUDY CO-WORKING</Text>
+                </View>
+                <Text style={styles.splashWordmark}>studyble</Text>
+                <Text style={styles.splashTagline}>
+                  Calm virtual study rooms, shared focus blocks & friendly peer
+                  Q&A
+                </Text>
+              </Animated.View>
+
+              <SectionCard style={styles.card}>
+                <View style={styles.modeSwitchRow}>
+                  <Pressable
+                    style={[
+                      styles.modeTabBtn,
+                      webPointerStyle,
+                      entryMode === 'signup' && styles.modeTabBtnActive,
+                    ]}
+                    onPress={() => {
+                      if (isSubmitting) return;
+                      setEntryMode('signup');
+                      setUsernameError('');
+                    }}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: entryMode === 'signup' }}
+                  >
+                    <Text
+                      style={[
+                        styles.modeTabText,
+                        entryMode === 'signup' && styles.modeTabTextActive,
+                      ]}
+                    >
+                      Create Username
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    style={[
+                      styles.modeTabBtn,
+                      webPointerStyle,
+                      entryMode === 'signin' && styles.modeTabBtnActive,
+                    ]}
+                    onPress={() => {
+                      if (isSubmitting) return;
+                      setEntryMode('signin');
+                      setUsernameError('');
+                    }}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: entryMode === 'signin' }}
+                  >
+                    <Text
+                      style={[
+                        styles.modeTabText,
+                        entryMode === 'signin' && styles.modeTabTextActive,
+                      ]}
+                    >
+                      Sign In
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <Text style={styles.sectionEyebrow}>
+                  {entryMode === 'signup' ? 'NEW ACCOUNT' : 'RETURNING MEMBER'}
+                </Text>
+                <Text style={styles.cardTitle}>
+                  {entryMode === 'signup'
+                    ? 'Create a unique username'
+                    : 'Sign in with username'}
+                </Text>
+                <Text style={styles.helperText}>
+                  {entryMode === 'signup'
+                    ? 'Pick a unique username to reserve your Studyble profile, then select your Major, Courses, and Interests.'
+                    : 'Enter your existing Studyble username to restore your saved profile and jump straight into Study Rooms.'}
+                </Text>
+
+                <Text style={styles.fieldLabel}>Username</Text>
+                <TextInput
+                  style={[styles.input, usernameError ? styles.inputError : null]}
+                  value={username}
+                  onChangeText={(text) => {
+                    setUsername(text);
+                    if (usernameError) setUsernameError('');
+                  }}
+                  placeholder={
+                    entryMode === 'signup'
+                      ? 'Enter a unique username'
+                      : 'Enter your username'
+                  }
+                  placeholderTextColor={COLORS.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  editable={!isSubmitting}
+                  returnKeyType="done"
+                  onSubmitEditing={() => void handleSubmitUsername()}
+                  accessibilityLabel="Username"
+                />
+
+                {usernameError ? (
+                  <Text style={styles.errorText}>{usernameError}</Text>
+                ) : null}
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.primaryButterBtn,
+                    webPointerStyle,
+                    isSubmitting && styles.btnDisabled,
+                    pressed && !isSubmitting && styles.btnPressed,
+                  ]}
+                  onPress={() => void handleSubmitUsername()}
+                  disabled={isSubmitting}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    entryMode === 'signup' ? 'Create Username' : 'Sign In'
+                  }
+                >
+                  {isSubmitting ? (
+                    <View style={styles.btnLoadingRow}>
+                      <ActivityIndicator size="small" color={COLORS.maroon} />
+                      <Text style={styles.primaryButterBtnText}>
+                        {entryMode === 'signup'
+                          ? 'Checking username...'
+                          : 'Signing in...'}
+                      </Text>
+                    </View>
+                  ) : (
                     <Text style={styles.primaryButterBtnText}>
                       {entryMode === 'signup'
-                        ? 'Checking username...'
-                        : 'Signing in...'}
+                        ? 'Create Username →'
+                        : 'Sign In →'}
                     </Text>
-                  </View>
-                ) : (
-                  <Text style={styles.primaryButterBtnText}>
-                    {entryMode === 'signup'
-                      ? 'Create Username →'
-                      : 'Sign In →'}
-                  </Text>
-                )}
-              </Pressable>
-            </SectionCard>
+                  )}
+                </Pressable>
+              </SectionCard>
+            </DismissKeyboardContainer>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -519,72 +556,85 @@ export function OnboardingFlowScreen({
   if (step === 'major') {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <Pressable
-            style={styles.backLink}
-            onPress={() => setStep('welcome')}
+          <ScrollView
+            contentContainerStyle={styles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.backLinkText}>← Back to Username</Text>
-          </Pressable>
-
-          <View style={styles.brandHeader}>
-            <Text style={styles.stepPill}>STEP 1 OF 3</Text>
-            <Text style={styles.pageTitle}>Choose Your Major</Text>
-            <Text style={styles.pageSubtitle}>
-              Hi {username.trim()}! Pick your major to highlight your Major live
-              room inside General and get matching course suggestions
-            </Text>
-          </View>
-
-          <SectionCard style={styles.card}>
-            <Text style={styles.sectionEyebrow}>ACADEMIC MAJOR</Text>
-            <Text style={styles.helperText}>
-              Select your study program from the list below:
-            </Text>
-
-            <View style={styles.pickerContainer}>
-              <Picker
-                selectedValue={selectedMajor}
-                onValueChange={(value) => setSelectedMajor(String(value))}
-                style={styles.picker}
-                dropdownIconColor={COLORS.maroon}
-              >
-                {MAJOR_OPTIONS.map((major) => (
-                  <Picker.Item
-                    key={major}
-                    label={major}
-                    value={major}
-                    color={COLORS.maroon}
-                  />
-                ))}
-              </Picker>
-            </View>
-
-            <View style={styles.selectedPreviewPill}>
-              <Text style={styles.selectedPreviewText}>
-                Selected Major: {selectedMajor}
-              </Text>
-            </View>
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.primaryButterBtn,
-                pressed && styles.btnPressed,
+            <DismissKeyboardContainer
+              style={[
+                styles.stepInner,
+                isDesktopWeb && styles.desktopCenterWrap,
               ]}
-              onPress={() => {
-                setCourseError('');
-                setStep('courses');
-              }}
             >
-              <Text style={styles.primaryButterBtnText}>
-                Continue to Courses →
-              </Text>
-            </Pressable>
-          </SectionCard>
-        </ScrollView>
+              <Pressable
+                style={styles.backLink}
+                onPress={() => setStep('welcome')}
+              >
+                <Text style={styles.backLinkText}>← Back to Username</Text>
+              </Pressable>
+
+              <View style={styles.brandHeader}>
+                <Text style={styles.stepPill}>STEP 1 OF 3</Text>
+                <Text style={styles.pageTitle}>Choose Your Major</Text>
+                <Text style={styles.pageSubtitle}>
+                  Hi {username.trim()}! Pick your major to highlight your Major
+                  live room inside General and get matching course suggestions
+                </Text>
+              </View>
+
+              <SectionCard style={styles.card}>
+                <Text style={styles.sectionEyebrow}>ACADEMIC MAJOR</Text>
+                <Text style={styles.helperText}>
+                  Select your study program from the list below:
+                </Text>
+
+                <View style={styles.pickerContainer}>
+                  <Picker
+                    selectedValue={selectedMajor}
+                    onValueChange={(value) => setSelectedMajor(String(value))}
+                    style={styles.picker}
+                    dropdownIconColor={COLORS.maroon}
+                  >
+                    {MAJOR_OPTIONS.map((major) => (
+                      <Picker.Item
+                        key={major}
+                        label={major}
+                        value={major}
+                        color={COLORS.maroon}
+                      />
+                    ))}
+                  </Picker>
+                </View>
+
+                <View style={styles.selectedPreviewPill}>
+                  <Text style={styles.selectedPreviewText}>
+                    Selected Major: {selectedMajor}
+                  </Text>
+                </View>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.primaryButterBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                  onPress={() => {
+                    setCourseError('');
+                    setStep('courses');
+                  }}
+                >
+                  <Text style={styles.primaryButterBtnText}>
+                    Continue to Courses →
+                  </Text>
+                </Pressable>
+              </SectionCard>
+            </DismissKeyboardContainer>
+          </ScrollView>
+        </KeyboardAvoidingView>
       </SafeAreaView>
     );
   }
@@ -595,107 +645,114 @@ export function OnboardingFlowScreen({
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <ScrollView
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <Pressable
-              style={styles.backLink}
-              onPress={() => setStep('major')}
+            <DismissKeyboardContainer
+              style={[
+                styles.stepInner,
+                isDesktopWeb && styles.desktopCenterWrap,
+              ]}
             >
-              <Text style={styles.backLinkText}>← Back to Major</Text>
-            </Pressable>
-
-            <View style={styles.brandHeader}>
-              <Text style={styles.stepPill}>STEP 2 OF 3</Text>
-              <Text style={styles.pageTitle}>Choose Your Courses</Text>
-              <Text style={styles.pageSubtitle}>
-                Tap the courses you are studying for {selectedMajor}
-              </Text>
-            </View>
-
-            <SectionCard style={styles.card}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionEyebrow}>COURSE SELECTION</Text>
-                <Text style={styles.selectionCountText}>
-                  {selectedCourses.length} selected
-                </Text>
-              </View>
-              <Text style={styles.helperText}>
-                Select at least 1 course below to create your live Course study
-                rooms:
-              </Text>
-
-              <View style={styles.courseButtonsGrid}>
-                {availableCourses.map((course) => {
-                  const selected = selectedCourses.includes(course);
-                  return (
-                    <Pressable
-                      key={course}
-                      style={({ pressed }) => [
-                        styles.courseButton,
-                        selected && styles.courseButtonSelected,
-                        pressed && styles.courseButtonPressed,
-                      ]}
-                      onPress={() => toggleCourse(course)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={
-                        selected
-                          ? `${course}, selected`
-                          : `${course}, not selected`
-                      }
-                    >
-                      <Text
-                        style={[
-                          styles.courseButtonText,
-                          selected && styles.courseButtonTextSelected,
-                        ]}
-                      >
-                        {course}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <View style={styles.customInputRow}>
-                <TextInput
-                  style={[styles.input, styles.customInput]}
-                  value={customCourse}
-                  onChangeText={setCustomCourse}
-                  placeholder="Add another course..."
-                  placeholderTextColor={COLORS.textMuted}
-                  returnKeyType="done"
-                  onSubmitEditing={handleAddCustomCourse}
-                />
-                <Pressable
-                  style={styles.addChipBtn}
-                  onPress={handleAddCustomCourse}
-                >
-                  <Text style={styles.addChipBtnText}>+ Add</Text>
-                </Pressable>
-              </View>
-
-              {courseError ? (
-                <Text style={styles.errorText}>{courseError}</Text>
-              ) : null}
-
               <Pressable
-                style={({ pressed }) => [
-                  styles.primaryButterBtn,
-                  pressed && styles.btnPressed,
-                ]}
-                onPress={handleContinueFromCourses}
+                style={styles.backLink}
+                onPress={() => setStep('major')}
               >
-                <Text style={styles.primaryButterBtnText}>
-                  Continue to Interests →
-                </Text>
+                <Text style={styles.backLinkText}>← Back to Major</Text>
               </Pressable>
-            </SectionCard>
+
+              <View style={styles.brandHeader}>
+                <Text style={styles.stepPill}>STEP 2 OF 3</Text>
+                <Text style={styles.pageTitle}>Choose Your Courses</Text>
+                <Text style={styles.pageSubtitle}>
+                  Tap the courses you are studying for {selectedMajor}
+                </Text>
+              </View>
+
+              <SectionCard style={styles.card}>
+                <View style={styles.sectionHeaderRow}>
+                  <Text style={styles.sectionEyebrow}>COURSE SELECTION</Text>
+                  <Text style={styles.selectionCountText}>
+                    {selectedCourses.length} selected
+                  </Text>
+                </View>
+                <Text style={styles.helperText}>
+                  Select at least 1 course below to create your live Course
+                  study rooms:
+                </Text>
+
+                <View style={styles.courseButtonsGrid}>
+                  {availableCourses.map((course) => {
+                    const selected = selectedCourses.includes(course);
+                    return (
+                      <Pressable
+                        key={course}
+                        style={({ pressed }) => [
+                          styles.courseButton,
+                          selected && styles.courseButtonSelected,
+                          pressed && styles.courseButtonPressed,
+                        ]}
+                        onPress={() => toggleCourse(course)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        accessibilityLabel={
+                          selected
+                            ? `${course}, selected`
+                            : `${course}, not selected`
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.courseButtonText,
+                            selected && styles.courseButtonTextSelected,
+                          ]}
+                        >
+                          {course}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View style={styles.customInputRow}>
+                  <TextInput
+                    style={[styles.input, styles.customInput]}
+                    value={customCourse}
+                    onChangeText={setCustomCourse}
+                    placeholder="Add another course..."
+                    placeholderTextColor={COLORS.textMuted}
+                    returnKeyType="done"
+                    onSubmitEditing={handleAddCustomCourse}
+                  />
+                  <Pressable
+                    style={styles.addChipBtn}
+                    onPress={handleAddCustomCourse}
+                  >
+                    <Text style={styles.addChipBtnText}>+ Add</Text>
+                  </Pressable>
+                </View>
+
+                {courseError ? (
+                  <Text style={styles.errorText}>{courseError}</Text>
+                ) : null}
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.primaryButterBtn,
+                    pressed && styles.btnPressed,
+                  ]}
+                  onPress={handleContinueFromCourses}
+                >
+                  <Text style={styles.primaryButterBtnText}>
+                    Continue to Interests →
+                  </Text>
+                </Pressable>
+              </SectionCard>
+            </DismissKeyboardContainer>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -707,111 +764,113 @@ export function OnboardingFlowScreen({
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <Pressable
-            style={styles.backLink}
-            onPress={() => setStep('courses')}
-          >
-            <Text style={styles.backLinkText}>← Back to Courses</Text>
-          </Pressable>
+          <DismissKeyboardContainer style={styles.stepInner}>
+            <Pressable
+              style={styles.backLink}
+              onPress={() => setStep('courses')}
+            >
+              <Text style={styles.backLinkText}>← Back to Courses</Text>
+            </Pressable>
 
-          <View style={styles.brandHeader}>
-            <Text style={styles.stepPill}>STEP 3 OF 3</Text>
-            <Text style={styles.pageTitle}>Choose Your Interests</Text>
-            <Text style={styles.pageSubtitle}>
-              Pick the topics and interest groups you want to explore
-            </Text>
-          </View>
-
-          <SectionCard style={styles.card}>
-            <View style={styles.sectionHeaderRow}>
-              <Text style={styles.sectionEyebrow}>INTERESTS</Text>
-              <Text style={styles.selectionCountText}>
-                {selectedInterests.length} selected
+            <View style={styles.brandHeader}>
+              <Text style={styles.stepPill}>STEP 3 OF 3</Text>
+              <Text style={styles.pageTitle}>Choose Your Interests</Text>
+              <Text style={styles.pageSubtitle}>
+                Pick the topics and interest groups you want to explore
               </Text>
             </View>
-            <Text style={styles.helperText}>
-              Select at least 1 interest below or add your own:
-            </Text>
 
-            <View style={styles.chipsWrap}>
-              {availableInterests.map((interest) => {
-                const active = selectedInterests.includes(interest);
-                return (
-                  <Pressable
-                    key={interest}
-                    style={[
-                      styles.selectChip,
-                      active && styles.selectChipActive,
-                    ]}
-                    onPress={() => toggleInterest(interest)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                  >
-                    <Text
-                      style={[
-                        styles.selectChipText,
-                        active && styles.selectChipTextActive,
-                      ]}
-                    >
-                      {active ? `✓ ${interest}` : interest}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.customInputRow}>
-              <TextInput
-                style={[styles.input, styles.customInput]}
-                value={customInterest}
-                onChangeText={setCustomInterest}
-                placeholder="Add a custom interest..."
-                placeholderTextColor={COLORS.textMuted}
-                returnKeyType="done"
-                onSubmitEditing={handleAddCustomInterest}
-              />
-              <Pressable
-                style={styles.addChipBtn}
-                onPress={handleAddCustomInterest}
-              >
-                <Text style={styles.addChipBtnText}>+ Add</Text>
-              </Pressable>
-            </View>
-
-            {interestError ? (
-              <Text style={styles.errorText}>{interestError}</Text>
-            ) : null}
-
-            <Pressable
-              style={({ pressed }) => [
-                styles.primaryButterBtn,
-                isSubmitting && styles.btnDisabled,
-                pressed && !isSubmitting && styles.btnPressed,
-              ]}
-              onPress={() => void handleFinishNewUserSetup()}
-              disabled={isSubmitting}
-            >
-              {isSubmitting ? (
-                <View style={styles.btnLoadingRow}>
-                  <ActivityIndicator size="small" color={COLORS.maroon} />
-                  <Text style={styles.primaryButterBtnText}>
-                    Reserving username...
-                  </Text>
-                </View>
-              ) : (
-                <Text style={styles.primaryButterBtnText}>
-                  Enter Study Rooms →
+            <SectionCard style={styles.card}>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionEyebrow}>INTERESTS</Text>
+                <Text style={styles.selectionCountText}>
+                  {selectedInterests.length} selected
                 </Text>
-              )}
-            </Pressable>
-          </SectionCard>
+              </View>
+              <Text style={styles.helperText}>
+                Select at least 1 interest below or add your own:
+              </Text>
+
+              <View style={styles.chipsWrap}>
+                {availableInterests.map((interest) => {
+                  const active = selectedInterests.includes(interest);
+                  return (
+                    <Pressable
+                      key={interest}
+                      style={[
+                        styles.selectChip,
+                        active && styles.selectChipActive,
+                      ]}
+                      onPress={() => toggleInterest(interest)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text
+                        style={[
+                          styles.selectChipText,
+                          active && styles.selectChipTextActive,
+                        ]}
+                      >
+                        {active ? `✓ ${interest}` : interest}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <View style={styles.customInputRow}>
+                <TextInput
+                  style={[styles.input, styles.customInput]}
+                  value={customInterest}
+                  onChangeText={setCustomInterest}
+                  placeholder="Add a custom interest..."
+                  placeholderTextColor={COLORS.textMuted}
+                  returnKeyType="done"
+                  onSubmitEditing={handleAddCustomInterest}
+                />
+                <Pressable
+                  style={styles.addChipBtn}
+                  onPress={handleAddCustomInterest}
+                >
+                  <Text style={styles.addChipBtnText}>+ Add</Text>
+                </Pressable>
+              </View>
+
+              {interestError ? (
+                <Text style={styles.errorText}>{interestError}</Text>
+              ) : null}
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryButterBtn,
+                  isSubmitting && styles.btnDisabled,
+                  pressed && !isSubmitting && styles.btnPressed,
+                ]}
+                onPress={() => void handleFinishNewUserSetup()}
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? (
+                  <View style={styles.btnLoadingRow}>
+                    <ActivityIndicator size="small" color={COLORS.maroon} />
+                    <Text style={styles.primaryButterBtnText}>
+                      Reserving username...
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={styles.primaryButterBtnText}>
+                    Enter Study Rooms →
+                  </Text>
+                )}
+              </Pressable>
+            </SectionCard>
+          </DismissKeyboardContainer>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -830,8 +889,22 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 18,
-    paddingVertical: 28,
+    paddingTop: 24,
+    paddingBottom: 24,
+  },
+  welcomeInner: {
+    flexGrow: 1,
+    justifyContent: 'center',
     gap: 20,
+  },
+  stepInner: {
+    flexGrow: 1,
+    gap: 14,
+  },
+  desktopCenterWrap: {
+    width: '100%',
+    maxWidth: ONBOARDING_MAX_WIDTH,
+    alignSelf: 'center',
   },
   heroHeader: {
     alignItems: 'center',
@@ -867,10 +940,11 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   scrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: 16,
     paddingTop: 18,
-    paddingBottom: 32,
-    gap: 14,
+    paddingBottom: 24,
   },
   backLink: {
     alignSelf: 'flex-start',

@@ -9,6 +9,11 @@ import {
 } from 'react-native';
 import { SectionCard } from '../components/SectionCard';
 import { COLORS, FONTS } from '../theme/tokens';
+import {
+  PROFILE_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 interface QuizQuestion {
   id: string;
@@ -128,6 +133,7 @@ export function ProAtCertificationScreen({
   onUnlockBadge,
   onBack,
 }: ProAtCertificationScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const [selectedTrack, setSelectedTrack] = useState<QuizTrack | null>(null);
   const [questionIndex, setQuestionIndex] = useState<number>(0);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -177,11 +183,14 @@ export function ProAtCertificationScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[
+          styles.container,
+          isDesktopWeb && styles.containerDesktop,
+        ]}
         showsVerticalScrollIndicator={false}
       >
         <Pressable
-          style={styles.backBtn}
+          style={[styles.backBtn, webPointerStyle]}
           onPress={selectedTrack ? resetQuizState : onBack}
         >
           <Text style={styles.backText}>
@@ -350,10 +359,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   container: {
+    width: '100%',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 32,
     gap: 12,
+  },
+  containerDesktop: {
+    maxWidth: PROFILE_MAX_WIDTH,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
   },
   backBtn: {
     alignSelf: 'flex-start',

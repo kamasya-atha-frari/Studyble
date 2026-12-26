@@ -17,6 +17,11 @@ import { EmptyStateBox } from '../components/EmptyStateBox';
 import { SectionCard } from '../components/SectionCard';
 import { COLORS, FONTS } from '../theme/tokens';
 import { AnswerItem, QuestionItem } from '../types/studyble';
+import {
+  CONTENT_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 interface QnAScreenProps {
   questions: QuestionItem[];
@@ -96,6 +101,7 @@ export function QnAScreen({
   onOpenQuestion,
   onAddQuestion,
 }: QnAScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [askModalVisible, setAskModalVisible] = useState<boolean>(false);
   const [questionDraft, setQuestionDraft] = useState<string>('');
@@ -151,7 +157,7 @@ export function QnAScreen({
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
+      <View style={[styles.container, isDesktopWeb && styles.containerDesktop]}>
         {/* Header Row: Title + Dedicated Ask Button */}
         <View style={styles.headerRow}>
           <View style={styles.headerCopy}>
@@ -163,6 +169,7 @@ export function QnAScreen({
           <Pressable
             style={({ pressed }) => [
               styles.askBtn,
+              webPointerStyle,
               pressed && styles.askBtnPressed,
             ]}
             onPress={() => handleOpenAskModal()}
@@ -194,7 +201,7 @@ export function QnAScreen({
           />
           {searchQuery.length > 0 ? (
             <Pressable
-              style={styles.clearBtn}
+              style={[styles.clearBtn, webPointerStyle]}
               onPress={() => setSearchQuery('')}
               hitSlop={8}
               accessibilityRole="button"
@@ -255,7 +262,10 @@ export function QnAScreen({
             return (
               <Pressable
                 onPress={() => onOpenQuestion(item.id)}
-                style={({ pressed }) => [pressed && styles.cardPressed]}
+                style={({ pressed }) => [
+                  webPointerStyle,
+                  pressed && styles.cardPressed,
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel={`Open question from ${askerName} in ${originRoom}`}
               >
@@ -397,7 +407,9 @@ export function QnAScreen({
             accessibilityRole="button"
             accessibilityLabel="Close ask question modal"
           />
-          <View style={styles.modalCard}>
+          <View
+            style={[styles.modalCard, isDesktopWeb && styles.modalCardDesktop]}
+          >
             <Text style={styles.modalEyebrow}>Q&A</Text>
             <Text style={styles.modalTitle}>Ask a Question</Text>
 
@@ -433,6 +445,7 @@ export function QnAScreen({
                     key={preset}
                     style={[
                       styles.topicChip,
+                      webPointerStyle,
                       active && styles.topicChipActive,
                     ]}
                     onPress={() => setTopicDraft(preset)}
@@ -471,13 +484,13 @@ export function QnAScreen({
 
             <View style={styles.modalActions}>
               <Pressable
-                style={styles.modalCancelBtn}
+                style={[styles.modalCancelBtn, webPointerStyle]}
                 onPress={handleCloseAskModal}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </Pressable>
               <Pressable
-                style={styles.modalSubmitBtn}
+                style={[styles.modalSubmitBtn, webPointerStyle]}
                 onPress={handleSubmitQuestion}
               >
                 <Text style={styles.modalSubmitText}>Post Question</Text>
@@ -497,8 +510,14 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
+    width: '100%',
     paddingHorizontal: 16,
     paddingTop: 12,
+  },
+  containerDesktop: {
+    maxWidth: CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
   },
   headerRow: {
     flexDirection: 'row',
@@ -742,6 +761,11 @@ const styles = StyleSheet.create({
     borderColor: COLORS.babyPinkBorder,
     padding: 18,
     gap: 8,
+  },
+  modalCardDesktop: {
+    width: '100%',
+    maxWidth: 560,
+    alignSelf: 'center',
   },
   modalEyebrow: {
     fontSize: 10,

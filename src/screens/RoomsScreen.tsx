@@ -7,7 +7,6 @@ import {
   StyleSheet,
   Text,
   View,
-  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
@@ -30,6 +29,11 @@ import {
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState, StudyRoom } from '../types/studyble';
 import { getDisplayedParticipantCount } from '../utils/ambientBots';
+import {
+  PROFILE_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 interface RoomsScreenProps {
   rooms: StudyRoom[];
@@ -46,26 +50,309 @@ interface RoomsScreenProps {
   onResetTimer: () => void;
 }
 
-const ROOM_BANNER_BG = '#F6C9D3';
-const ROOM_BANNER_ICON_COLOR = '#5A1120';
+type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
 
-type RoomBannerIconName =
-  | 'book-outline'
-  | 'briefcase-outline'
-  | 'laptop-outline'
-  | 'bulb-outline';
+interface RoomCardTheme {
+  cardBg: string;
+  cardBorder: string;
+  tileBg: string;
+  tileBorder: string;
+  iconName: IoniconsName;
+  iconColor: string;
+  titleColor: string;
+  subtitleColor: string;
+  livePillBg: string;
+  livePillBorder: string;
+  liveDotColor: string;
+  liveTextColor: string;
+  avatarBg: string;
+  avatarBorder: string;
+  arrowBg: string;
+  arrowBorder: string;
+  arrowColor: string;
+  decorFill: string;
+  decorRing: string;
+  variantIndex: number;
+}
 
-function getRoomBannerIcon(room: StudyRoom): RoomBannerIconName {
-  if (Boolean(room.majorName) || room.id.startsWith('major-')) {
+interface DecorativeShapeSpec {
+  size: number;
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+  variant: 'fill' | 'ring';
+}
+
+const DECORATIVE_SHAPE_VARIANTS: ReadonlyArray<
+  ReadonlyArray<DecorativeShapeSpec>
+> = [
+  [
+    { size: 92, top: -36, right: -22, variant: 'fill' },
+    { size: 54, bottom: -20, left: 104, variant: 'ring' },
+  ],
+  [
+    { size: 84, bottom: -32, right: 34, variant: 'ring' },
+    { size: 64, top: -24, right: -16, variant: 'fill' },
+  ],
+  [
+    { size: 78, top: -30, left: 96, variant: 'fill' },
+    { size: 72, bottom: -32, right: -18, variant: 'ring' },
+  ],
+  [
+    { size: 88, bottom: -34, right: -24, variant: 'fill' },
+    { size: 46, top: -12, right: 56, variant: 'ring' },
+  ],
+];
+
+const MINI_AVATAR_EMOJIS: ReadonlyArray<string> = [
+  '🦊',
+  '🦉',
+  '🐻',
+  '🐱',
+  '🐰',
+  '🐼',
+  '🦋',
+  '🐨',
+];
+
+const FALLBACK_ROOM_ICONS: ReadonlyArray<IoniconsName> = [
+  'school-outline',
+  'bulb-outline',
+  'compass-outline',
+  'planet-outline',
+  'layers-outline',
+  'sparkles-outline',
+  'library-outline',
+  'prism-outline',
+];
+
+function hashRoomId(value: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function getMiniAvatarsForRoom(roomId: string): string[] {
+  const hash = hashRoomId(roomId);
+  return [
+    MINI_AVATAR_EMOJIS[hash % MINI_AVATAR_EMOJIS.length],
+    MINI_AVATAR_EMOJIS[(hash + 3) % MINI_AVATAR_EMOJIS.length],
+    MINI_AVATAR_EMOJIS[(hash + 5) % MINI_AVATAR_EMOJIS.length],
+  ];
+}
+
+function getUniqueRoomIcon(room: StudyRoom): IoniconsName {
+  const title = room.title.trim().toLowerCase();
+
+  if (title.includes('entrepreneur') || title.includes('startup')) {
+    return 'rocket-outline';
+  }
+  if (
+    title.includes('management') ||
+    title.includes('leader') ||
+    title.includes('human resource') ||
+    title.includes('social impact')
+  ) {
+    return 'people-outline';
+  }
+  if (title.includes('market') || title.includes('brand')) {
+    return 'megaphone-outline';
+  }
+  if (
+    title.includes('stat') ||
+    title.includes('probab') ||
+    title.includes('regress') ||
+    title.includes('analy')
+  ) {
+    return 'stats-chart-outline';
+  }
+  if (
+    title.includes('math') ||
+    title.includes('calc') ||
+    title.includes('algebra') ||
+    title.includes('equat') ||
+    title.includes('discrete')
+  ) {
+    return 'calculator-outline';
+  }
+  if (
+    title.includes('program') ||
+    title.includes('cod') ||
+    title.includes('algorithm') ||
+    title.includes('software') ||
+    title.includes('mobile')
+  ) {
+    return 'code-slash-outline';
+  }
+  if (title.includes('database') || title.includes('sql') || title.includes('data')) {
+    return 'server-outline';
+  }
+  if (
+    title.includes('computer') ||
+    title.includes('network') ||
+    title.includes('operating') ||
+    title.includes('information system')
+  ) {
+    return 'hardware-chip-outline';
+  }
+  if (title.includes('account')) {
+    return 'receipt-outline';
+  }
+  if (title.includes('financ') || title.includes('invest')) {
+    return 'wallet-outline';
+  }
+  if (title.includes('econ')) {
+    return 'trending-up-outline';
+  }
+  if (title.includes('psych') || title.includes('cognit') || title.includes('mind')) {
+    return 'heart-outline';
+  }
+  if (
+    title.includes('design') ||
+    title.includes('art') ||
+    title.includes('ui') ||
+    title.includes('ux') ||
+    title.includes('typo') ||
+    title.includes('illustra')
+  ) {
+    return 'color-palette-outline';
+  }
+  if (title.includes('photo') || title.includes('film') || title.includes('camera')) {
+    return 'camera-outline';
+  }
+  if (title.includes('music') || title.includes('song') || title.includes('audio')) {
+    return 'musical-notes-outline';
+  }
+  if (
+    title.includes('cafe') ||
+    title.includes('coffee') ||
+    title.includes('food') ||
+    title.includes('drink')
+  ) {
+    return 'cafe-outline';
+  }
+  if (
+    title.includes('sport') ||
+    title.includes('gym') ||
+    title.includes('fit') ||
+    title.includes('health')
+  ) {
+    return 'fitness-outline';
+  }
+  if (
+    title.includes('habit') ||
+    title.includes('focus') ||
+    title.includes('pomodoro')
+  ) {
+    return 'timer-outline';
+  }
+  if (title.includes('research') || title.includes('science') || title.includes('lab')) {
+    return 'flask-outline';
+  }
+  if (
+    title.includes('book') ||
+    title.includes('read') ||
+    title.includes('general') ||
+    title.includes('history')
+  ) {
+    return 'book-outline';
+  }
+  if (
+    title.includes('business') ||
+    Boolean(room.majorName) ||
+    room.id.startsWith('major-')
+  ) {
     return 'briefcase-outline';
   }
+
+  const hash = hashRoomId(`${room.id}:${title}`);
+  return FALLBACK_ROOM_ICONS[hash % FALLBACK_ROOM_ICONS.length];
+}
+
+function getRoomCardTheme(room: StudyRoom): RoomCardTheme {
+  const iconName = getUniqueRoomIcon(room);
+  const variantIndex = hashRoomId(room.id) % DECORATIVE_SHAPE_VARIANTS.length;
+  const isMajor = Boolean(room.majorName) || room.id.startsWith('major-');
+
+  // General & Major -> uniform deep maroon (#5A1120) card with blush pink tile & butter yellow pill/arrow
+  if (isMajor || room.category === 'General') {
+    return {
+      cardBg: '#5A1120',
+      cardBorder: '#470D19',
+      tileBg: '#F6C9D3',
+      tileBorder: 'rgba(246, 201, 211, 0.42)',
+      iconName,
+      iconColor: '#5A1120',
+      titleColor: '#FFFDF7',
+      subtitleColor: '#F6C9D3',
+      livePillBg: '#F5DF7A',
+      livePillBorder: 'rgba(245, 223, 122, 0.45)',
+      liveDotColor: '#5A1120',
+      liveTextColor: '#5A1120',
+      avatarBg: '#F6C9D3',
+      avatarBorder: '#5A1120',
+      arrowBg: '#F5DF7A',
+      arrowBorder: 'rgba(90, 17, 32, 0.22)',
+      arrowColor: '#5A1120',
+      decorFill: 'rgba(246, 201, 211, 0.09)',
+      decorRing: 'rgba(245, 223, 122, 0.18)',
+      variantIndex,
+    };
+  }
+
+  // Courses -> uniform soft blush pink (#F6C9D3) card with butter yellow tile/pill & deep maroon arrow
   if (room.category === 'Course') {
-    return 'laptop-outline';
+    return {
+      cardBg: '#F6C9D3',
+      cardBorder: '#E5A8B8',
+      tileBg: '#F5DF7A',
+      tileBorder: 'rgba(90, 17, 32, 0.14)',
+      iconName,
+      iconColor: '#5A1120',
+      titleColor: '#5A1120',
+      subtitleColor: 'rgba(90, 17, 32, 0.78)',
+      livePillBg: '#F5DF7A',
+      livePillBorder: 'rgba(90, 17, 32, 0.16)',
+      liveDotColor: '#5A1120',
+      liveTextColor: '#5A1120',
+      avatarBg: '#F5DF7A',
+      avatarBorder: '#F6C9D3',
+      arrowBg: '#5A1120',
+      arrowBorder: 'rgba(90, 17, 32, 0.25)',
+      arrowColor: '#F5DF7A',
+      decorFill: 'rgba(90, 17, 32, 0.06)',
+      decorRing: 'rgba(90, 17, 32, 0.12)',
+      variantIndex,
+    };
   }
-  if (room.category === 'Interest') {
-    return 'bulb-outline';
-  }
-  return 'book-outline';
+
+  // Interests -> uniform butter yellow (#F5DF7A) card with soft blush pink tile/pill & deep maroon arrow
+  return {
+    cardBg: '#F5DF7A',
+    cardBorder: '#DFC557',
+    tileBg: '#F6C9D3',
+    tileBorder: 'rgba(90, 17, 32, 0.14)',
+    iconName,
+    iconColor: '#5A1120',
+    titleColor: '#5A1120',
+    subtitleColor: 'rgba(90, 17, 32, 0.78)',
+    livePillBg: '#F6C9D3',
+    livePillBorder: 'rgba(90, 17, 32, 0.16)',
+    liveDotColor: '#5A1120',
+    liveTextColor: '#5A1120',
+    avatarBg: '#F6C9D3',
+    avatarBorder: '#F5DF7A',
+    arrowBg: '#5A1120',
+    arrowBorder: 'rgba(90, 17, 32, 0.25)',
+    arrowColor: '#F6C9D3',
+    decorFill: 'rgba(90, 17, 32, 0.06)',
+    decorRing: 'rgba(90, 17, 32, 0.12)',
+    variantIndex,
+  };
 }
 
 export function RoomsScreen({
@@ -82,7 +369,11 @@ export function RoomsScreen({
   onToggleTimer,
   onResetTimer,
 }: RoomsScreenProps) {
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const {
+    width: windowWidth,
+    height: windowHeight,
+    isDesktopWeb,
+  } = useResponsiveLayout();
   const isFocused = useIsFocused();
   const [liveCountBySharedId, setLiveCountBySharedId] = useState<
     Record<string, number>
@@ -206,69 +497,182 @@ export function RoomsScreen({
     return getDisplayedParticipantCount(realCount);
   };
 
-  const featuredCardWidth = Math.min(414, Math.max(280, stageBounds.width - 32));
-  const cardWidth = Math.max(
-    134,
-    Math.min(200, Math.floor((featuredCardWidth - 14) / 2))
-  );
+  const sectionContentWidth = isDesktopWeb
+    ? Math.min(PROFILE_MAX_WIDTH, Math.max(320, stageBounds.width - 48))
+    : Math.max(288, stageBounds.width - 32);
+  const twoColCardWidth = Math.floor((sectionContentWidth - 14) / 2);
 
-  const renderGridRoomCard = (item: StudyRoom) => {
-    const iconName = getRoomBannerIcon(item);
+  const renderHorizontalRoomCard = (
+    item: StudyRoom,
+    options: {
+      subtitle: string;
+      badgeLabel?: string;
+      liveUnit?: 'studying' | 'live';
+      cardWidth?: number;
+    }
+  ) => {
+    const theme = getRoomCardTheme(item);
     const liveCount = getRoomLiveCount(item);
+    const shapes = DECORATIVE_SHAPE_VARIANTS[theme.variantIndex];
+    const miniAvatars = getMiniAvatarsForRoom(item.id);
+    const resolvedCardWidth = options.cardWidth ?? sectionContentWidth;
+    const liveText =
+      options.liveUnit === 'live'
+        ? `${liveCount} live`
+        : liveCount === 1
+        ? '1 studying'
+        : `${liveCount} studying`;
+
     return (
       <Pressable
         key={item.id}
         style={({ pressed }) => [
-          styles.roomCard,
-          { width: cardWidth },
+          styles.cardOuterWrap,
+          webPointerStyle,
+          { width: resolvedCardWidth },
           pressed && styles.roomCardPressed,
         ]}
         onPress={() => onEnterLiveRoom(item.id)}
         accessibilityRole="button"
-        accessibilityLabel={`Enter ${item.title}, ${liveCount} active`}
+        accessibilityLabel={`Enter ${item.title}, ${liveText}`}
       >
-        <View style={styles.coverWrap}>
-          <View style={styles.bannerIconCircle}>
-            <Ionicons
-              name={iconName}
-              size={26}
-              color={ROOM_BANNER_ICON_COLOR}
-            />
+        <View
+          style={[
+            styles.horizontalCard,
+            {
+              backgroundColor: theme.cardBg,
+              borderColor: theme.cardBorder,
+            },
+          ]}
+        >
+          {/* Subtle decorative background circles/rings */}
+          <View style={styles.decorLayer} pointerEvents="none">
+            {shapes.map((shape, idx) => (
+              <View
+                key={idx}
+                style={[
+                  styles.decorShape,
+                  {
+                    width: shape.size,
+                    height: shape.size,
+                    borderRadius: shape.size / 2,
+                    top: shape.top,
+                    bottom: shape.bottom,
+                    left: shape.left,
+                    right: shape.right,
+                    backgroundColor:
+                      shape.variant === 'fill'
+                        ? theme.decorFill
+                        : 'transparent',
+                    borderWidth: shape.variant === 'ring' ? 1.5 : 0,
+                    borderColor:
+                      shape.variant === 'ring'
+                        ? theme.decorRing
+                        : 'transparent',
+                  },
+                ]}
+              />
+            ))}
           </View>
+
+          {/* Left: Rounded-square artwork/icon tile */}
           <View
             style={[
-              styles.liveCountBadge,
-              liveCount > 0 && styles.liveCountBadgeActive,
+              styles.iconTile,
+              {
+                backgroundColor: theme.tileBg,
+                borderColor: theme.tileBorder,
+              },
             ]}
           >
-            <View
-              style={[styles.liveDot, liveCount > 0 && styles.liveDotActive]}
-            />
+            <Ionicons name={theme.iconName} size={40} color={theme.iconColor} />
+          </View>
+
+          {/* Middle: Title, subtitle, and stacked avatars + live count pill */}
+          <View style={styles.cardCenterColumn}>
+            {options.badgeLabel ? (
+              <View style={styles.myMajorBadge}>
+                <Text style={styles.myMajorBadgeText}>{options.badgeLabel}</Text>
+              </View>
+            ) : null}
+
             <Text
-              style={[
-                styles.liveCountBadgeText,
-                liveCount > 0 && styles.liveCountBadgeTextActive,
-              ]}
+              style={[styles.cardTitle, { color: theme.titleColor }]}
+              numberOfLines={2}
             >
-              {liveCount} live
+              {item.title}
             </Text>
+
+            <Text
+              style={[styles.cardSubtitle, { color: theme.subtitleColor }]}
+              numberOfLines={1}
+            >
+              {options.subtitle}
+            </Text>
+
+            <View style={styles.cardMetaRow}>
+              <View style={styles.avatarStack}>
+                {miniAvatars.map((emoji, idx) => (
+                  <View
+                    key={`${item.id}-av-${idx}`}
+                    style={[
+                      styles.miniAvatarCircle,
+                      idx > 0 && styles.miniAvatarOverlap,
+                      {
+                        backgroundColor: theme.avatarBg,
+                        borderColor: theme.avatarBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={styles.miniAvatarEmoji}>{emoji}</Text>
+                  </View>
+                ))}
+              </View>
+
+              <View
+                style={[
+                  styles.livePill,
+                  {
+                    backgroundColor: theme.livePillBg,
+                    borderColor: theme.livePillBorder,
+                  },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.liveDot,
+                    { backgroundColor: theme.liveDotColor },
+                  ]}
+                />
+                <Text
+                  style={[styles.livePillText, { color: theme.liveTextColor }]}
+                  numberOfLines={1}
+                >
+                  {liveText}
+                </Text>
+              </View>
+            </View>
           </View>
         </View>
-        <View style={styles.roomCardBody}>
-          <Text style={styles.roomTitle} numberOfLines={2}>
-            {item.title}
-          </Text>
-          <Text
+
+        {/* Bottom-right: Recessed / cutout circular ↗ indicator nestled into the corner */}
+        <View style={styles.arrowCutoutCollar} pointerEvents="none">
+          <View
             style={[
-              styles.roomLiveSubtitle,
-              liveCount > 0 && styles.roomLiveSubtitleActive,
+              styles.arrowBadge,
+              {
+                backgroundColor: theme.arrowBg,
+                borderColor: theme.arrowBorder,
+              },
             ]}
-            numberOfLines={1}
           >
-            {liveCount > 0
-              ? `${liveCount} ${liveCount === 1 ? 'person' : 'people'} studying`
-              : 'Open · Tap to join'}
-          </Text>
+            <Ionicons
+              name="arrow-up"
+              size={18}
+              color={theme.arrowColor}
+              style={styles.diagonalArrowIcon}
+            />
+          </View>
         </View>
       </Pressable>
     );
@@ -292,156 +696,41 @@ export function RoomsScreen({
             {/* 1. GENERAL ROOM (Always visible to everyone) */}
             {generalOpenRoom ? (
               <View style={styles.sectionBlock}>
-                <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+                <View
+                  style={[
+                    styles.sectionHeaderRow,
+                    { width: sectionContentWidth },
+                  ]}
+                >
                   <Text style={styles.sectionEyebrow}>OPEN STUDY ROOM</Text>
                 </View>
-                {(() => {
-                  const iconName = getRoomBannerIcon(generalOpenRoom);
-                  const liveCount = getRoomLiveCount(generalOpenRoom);
-                  return (
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.featuredCard,
-                        { width: featuredCardWidth },
-                        pressed && styles.roomCardPressed,
-                      ]}
-                      onPress={() => onEnterLiveRoom(generalOpenRoom.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Enter ${generalOpenRoom.title}, ${liveCount} active`}
-                    >
-                      <View style={styles.featuredCoverWrap}>
-                        <View style={styles.featuredBannerIconCircle}>
-                          <Ionicons
-                            name={iconName}
-                            size={30}
-                            color={ROOM_BANNER_ICON_COLOR}
-                          />
-                        </View>
-                        <View
-                          style={[
-                            styles.liveCountBadge,
-                            liveCount > 0 && styles.liveCountBadgeActive,
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.liveDot,
-                              liveCount > 0 && styles.liveDotActive,
-                            ]}
-                          />
-                          <Text
-                            style={[
-                              styles.liveCountBadgeText,
-                              liveCount > 0 && styles.liveCountBadgeTextActive,
-                            ]}
-                          >
-                            {liveCount === 1
-                              ? '1 studying'
-                              : `${liveCount} studying`}
-                          </Text>
-                        </View>
-                      </View>
-                      <View style={styles.featuredCardBody}>
-                        <View style={styles.featuredCardTextWrap}>
-                          <Text style={styles.featuredCardTitle} numberOfLines={1}>
-                            {generalOpenRoom.title}
-                          </Text>
-                          <Text
-                            style={styles.featuredCardSubtitle}
-                            numberOfLines={1}
-                          >
-                            Open to everyone · Join live co-studying
-                          </Text>
-                        </View>
-                        <View style={styles.enterPill}>
-                          <Text style={styles.enterPillText}>Join →</Text>
-                        </View>
-                      </View>
-                    </Pressable>
-                  );
-                })()}
+                {renderHorizontalRoomCard(generalOpenRoom, {
+                  subtitle: 'Open to everyone · Live co-studying',
+                  liveUnit: 'studying',
+                })}
               </View>
             ) : null}
 
             {/* 2. MY MAJOR ROOM (Strictly filtered to user's selected Major) */}
             <View style={styles.sectionBlock}>
-              <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+              <View
+                style={[
+                  styles.sectionHeaderRow,
+                  { width: sectionContentWidth },
+                ]}
+              >
                 <Text style={styles.sectionEyebrow}>YOUR MAJOR ROOM</Text>
               </View>
 
               {userMajorRoom ? (
-                (() => {
-                  const iconName = getRoomBannerIcon(userMajorRoom);
-                  const liveCount = getRoomLiveCount(userMajorRoom);
-                  return (
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.featuredCard,
-                        styles.majorFeaturedCard,
-                        { width: featuredCardWidth },
-                        pressed && styles.roomCardPressed,
-                      ]}
-                      onPress={() => onEnterLiveRoom(userMajorRoom.id)}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Enter ${userMajorRoom.title} Major Room, ${liveCount} active`}
-                    >
-                      <View style={styles.featuredCoverWrap}>
-                        <View style={styles.featuredBannerIconCircle}>
-                          <Ionicons
-                            name={iconName}
-                            size={30}
-                            color={ROOM_BANNER_ICON_COLOR}
-                          />
-                        </View>
-                        <View style={styles.myMajorBadge}>
-                          <Text style={styles.myMajorBadgeText}>My Major</Text>
-                        </View>
-                        <View
-                          style={[
-                            styles.liveCountBadge,
-                            liveCount > 0 && styles.liveCountBadgeActive,
-                          ]}
-                        >
-                          <View
-                            style={[
-                              styles.liveDot,
-                              liveCount > 0 && styles.liveDotActive,
-                            ]}
-                          />
-                          <Text
-                            style={[
-                              styles.liveCountBadgeText,
-                              liveCount > 0 && styles.liveCountBadgeTextActive,
-                            ]}
-                          >
-                            {liveCount === 1
-                              ? '1 studying'
-                              : `${liveCount} studying`}
-                          </Text>
-                        </View>
-                      </View>
-                      <View style={styles.featuredCardBody}>
-                        <View style={styles.featuredCardTextWrap}>
-                          <Text style={styles.featuredCardTitle} numberOfLines={2}>
-                            {userMajorRoom.title}
-                          </Text>
-                          <Text
-                            style={styles.featuredCardSubtitle}
-                            numberOfLines={1}
-                          >
-                            Study live with peers in your major
-                          </Text>
-                        </View>
-                        <View style={styles.enterPill}>
-                          <Text style={styles.enterPillText}>Join →</Text>
-                        </View>
-                      </View>
-                    </Pressable>
-                  );
-                })()
+                renderHorizontalRoomCard(userMajorRoom, {
+                  subtitle: 'Study live with peers in your major',
+                  badgeLabel: 'My Major',
+                  liveUnit: 'studying',
+                })
               ) : (
                 <View
-                  style={[styles.promptCard, { width: featuredCardWidth }]}
+                  style={[styles.promptCard, { width: sectionContentWidth }]}
                 >
                   <Text style={styles.promptTitle}>No Major Selected Yet</Text>
                   <Text style={styles.promptText}>
@@ -450,7 +739,7 @@ export function RoomsScreen({
                   </Text>
                   {onOpenManageProfile ? (
                     <Pressable
-                      style={styles.promptActionBtn}
+                      style={[styles.promptActionBtn, webPointerStyle]}
                       onPress={onOpenManageProfile}
                       accessibilityRole="button"
                       accessibilityLabel="Select major in profile"
@@ -466,17 +755,40 @@ export function RoomsScreen({
 
             {/* 3. MY COURSES ROOMS (Strictly filtered to user's enrolled Courses) */}
             <View style={styles.sectionBlock}>
-              <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+              <View
+                style={[
+                  styles.sectionHeaderRow,
+                  { width: sectionContentWidth },
+                ]}
+              >
                 <Text style={styles.sectionEyebrow}>MY COURSES</Text>
               </View>
 
               {userCourseRooms.length > 0 ? (
-                <View style={[styles.roomsGrid, { width: featuredCardWidth }]}>
-                  {userCourseRooms.map(renderGridRoomCard)}
+                <View
+                  style={[
+                    styles.cardListStack,
+                    isDesktopWeb &&
+                      userCourseRooms.length > 1 && [
+                        styles.cardGridDesktop,
+                        { width: sectionContentWidth },
+                      ],
+                  ]}
+                >
+                  {userCourseRooms.map((courseRoom) =>
+                    renderHorizontalRoomCard(courseRoom, {
+                      subtitle: 'Course focus room',
+                      liveUnit: 'live',
+                      cardWidth:
+                        isDesktopWeb && userCourseRooms.length > 1
+                          ? twoColCardWidth
+                          : sectionContentWidth,
+                    })
+                  )}
                 </View>
               ) : (
                 <View
-                  style={[styles.promptCard, { width: featuredCardWidth }]}
+                  style={[styles.promptCard, { width: sectionContentWidth }]}
                 >
                   <Text style={styles.promptTitle}>No Courses Added Yet</Text>
                   <Text style={styles.promptText}>
@@ -485,7 +797,7 @@ export function RoomsScreen({
                   </Text>
                   {onOpenManageProfile ? (
                     <Pressable
-                      style={styles.promptActionBtn}
+                      style={[styles.promptActionBtn, webPointerStyle]}
                       onPress={onOpenManageProfile}
                       accessibilityRole="button"
                       accessibilityLabel="Add courses in profile"
@@ -501,17 +813,40 @@ export function RoomsScreen({
 
             {/* 4. MY INTERESTS ROOMS (Strictly filtered to user's selected Interests) */}
             <View style={styles.sectionBlock}>
-              <View style={[styles.sectionHeaderRow, { width: featuredCardWidth }]}>
+              <View
+                style={[
+                  styles.sectionHeaderRow,
+                  { width: sectionContentWidth },
+                ]}
+              >
                 <Text style={styles.sectionEyebrow}>MY INTERESTS</Text>
               </View>
 
               {userInterestRooms.length > 0 ? (
-                <View style={[styles.roomsGrid, { width: featuredCardWidth }]}>
-                  {userInterestRooms.map(renderGridRoomCard)}
+                <View
+                  style={[
+                    styles.cardListStack,
+                    isDesktopWeb &&
+                      userInterestRooms.length > 1 && [
+                        styles.cardGridDesktop,
+                        { width: sectionContentWidth },
+                      ],
+                  ]}
+                >
+                  {userInterestRooms.map((interestRoom) =>
+                    renderHorizontalRoomCard(interestRoom, {
+                      subtitle: 'Interest hangout & study room',
+                      liveUnit: 'live',
+                      cardWidth:
+                        isDesktopWeb && userInterestRooms.length > 1
+                          ? twoColCardWidth
+                          : sectionContentWidth,
+                    })
+                  )}
                 </View>
               ) : (
                 <View
-                  style={[styles.promptCard, { width: featuredCardWidth }]}
+                  style={[styles.promptCard, { width: sectionContentWidth }]}
                 >
                   <Text style={styles.promptTitle}>No Interests Added Yet</Text>
                   <Text style={styles.promptText}>
@@ -520,7 +855,7 @@ export function RoomsScreen({
                   </Text>
                   {onOpenManageProfile ? (
                     <Pressable
-                      style={styles.promptActionBtn}
+                      style={[styles.promptActionBtn, webPointerStyle]}
                       onPress={onOpenManageProfile}
                       accessibilityRole="button"
                       accessibilityLabel="Add interests in profile"
@@ -610,7 +945,7 @@ const styles = StyleSheet.create({
   sectionsContainer: {
     width: '100%',
     alignItems: 'center',
-    gap: 22,
+    gap: 20,
   },
   sectionBlock: {
     width: '100%',
@@ -621,7 +956,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-start',
-    paddingHorizontal: 2,
+    paddingHorizontal: 4,
   },
   sectionEyebrow: {
     fontSize: 11,
@@ -629,188 +964,163 @@ const styles = StyleSheet.create({
     letterSpacing: 0.9,
     color: COLORS.maroon,
   },
-  featuredCard: {
-    borderRadius: 20,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1.5,
-    borderColor: COLORS.maroon,
-    overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 4,
-  },
-  majorFeaturedCard: {
-    borderColor: COLORS.babyPinkBorder,
-  },
-  featuredCoverWrap: {
-    width: '100%',
-    height: 112,
-    backgroundColor: ROOM_BANNER_BG,
+  cardListStack: {
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 14,
   },
-  featuredBannerIconCircle: {
-    width: 58,
-    height: 58,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 253, 249, 0.56)',
-    borderWidth: 1,
-    borderColor: 'rgba(90, 17, 32, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  featuredCardBody: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 10,
-  },
-  featuredCardTextWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  featuredCardTitle: {
-    fontSize: 16,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
-  },
-  featuredCardSubtitle: {
-    fontSize: 11.5,
-    fontFamily: FONTS.medium,
-    color: COLORS.textMuted,
-  },
-  enterPill: {
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-  },
-  enterPillText: {
-    fontSize: 12,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
-  },
-  roomsGrid: {
+  cardGridDesktop: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
     alignItems: 'stretch',
-    rowGap: 14,
+    justifyContent: 'flex-start',
+    gap: 14,
   },
-  roomCard: {
-    borderRadius: 18,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+  cardOuterWrap: {
+    position: 'relative',
+  },
+  horizontalCard: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 24,
+    borderWidth: 1.5,
+    paddingVertical: 12,
+    paddingLeft: 12,
+    paddingRight: 54,
+    gap: 13,
     overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
+    shadowColor: '#2A0B12',
+    shadowOpacity: 0.09,
+    shadowRadius: 11,
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
   roomCardPressed: {
-    opacity: 0.92,
+    opacity: 0.9,
     transform: [{ scale: 0.985 }],
   },
-  coverWrap: {
-    width: '100%',
-    height: 104,
-    backgroundColor: ROOM_BANNER_BG,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bannerIconCircle: {
-    width: 50,
-    height: 50,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255, 253, 249, 0.56)',
-    borderWidth: 1,
-    borderColor: 'rgba(90, 17, 32, 0.12)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  liveCountBadge: {
+  decorLayer: {
     position: 'absolute',
-    right: 8,
-    top: 8,
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    overflow: 'hidden',
+    zIndex: 0,
+  },
+  decorShape: {
+    position: 'absolute',
+  },
+  iconTile: {
+    width: 88,
+    height: 88,
+    borderRadius: 20,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 1,
+  },
+  cardCenterColumn: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 3,
+    zIndex: 1,
+  },
+  myMajorBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#F5DF7A',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginBottom: 1,
+  },
+  myMajorBadgeText: {
+    fontSize: 9.5,
+    fontFamily: FONTS.extraBold,
+    color: '#5A1120',
+    letterSpacing: 0.3,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontFamily: FONTS.extraBold,
+    lineHeight: 20,
+  },
+  cardSubtitle: {
+    fontSize: 11.5,
+    fontFamily: FONTS.medium,
+  },
+  cardMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 5,
+  },
+  avatarStack: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  miniAvatarCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniAvatarOverlap: {
+    marginLeft: -8,
+  },
+  miniAvatarEmoji: {
+    fontSize: 12,
+  },
+  livePill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: 'rgba(20, 24, 34, 0.72)',
     borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-  },
-  liveCountBadgeActive: {
-    backgroundColor: COLORS.butterYellow,
     borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
   },
   liveDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#CBD5E1',
   },
-  liveDotActive: {
-    backgroundColor: COLORS.maroon,
-  },
-  liveCountBadgeText: {
-    fontSize: 10,
+  livePillText: {
+    fontSize: 10.5,
     fontFamily: FONTS.bold,
-    color: '#FFFFFF',
   },
-  liveCountBadgeTextActive: {
-    color: COLORS.maroon,
-  },
-  myMajorBadge: {
+  arrowCutoutCollar: {
     position: 'absolute',
-    left: 8,
-    top: 8,
-    backgroundColor: COLORS.maroon,
+    right: -4,
+    bottom: -4,
+    width: 56,
+    height: 56,
     borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 3.5,
-  },
-  myMajorBadgeText: {
-    fontSize: 9.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.butterYellow,
-  },
-  roomCardBody: {
-    paddingHorizontal: 10,
-    paddingVertical: 11,
-    minHeight: 64,
+    backgroundColor: COLORS.cream,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    zIndex: 2,
   },
-  roomTitle: {
-    fontSize: 13.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.navy,
-    lineHeight: 18,
-    textAlign: 'center',
+  arrowBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#2A0B12',
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
-  roomLiveSubtitle: {
-    fontSize: 10.5,
-    fontFamily: FONTS.medium,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-  },
-  roomLiveSubtitleActive: {
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
+  diagonalArrowIcon: {
+    transform: [{ rotate: '45deg' }],
   },
   promptCard: {
-    borderRadius: 18,
+    borderRadius: 22,
     backgroundColor: COLORS.babyPinkSoft,
     borderWidth: 1,
     borderColor: COLORS.babyPinkBorder,

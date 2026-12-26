@@ -15,6 +15,11 @@ import { SectionCard } from '../components/SectionCard';
 import { ACADEMIC_MAJOR_OPTIONS } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
+import {
+  PROFILE_MAX_WIDTH,
+  useResponsiveLayout,
+  webPointerStyle,
+} from '../utils/responsive';
 
 interface ManageProfileScreenProps {
   profile: StudyProfileState;
@@ -40,6 +45,7 @@ export function ManageProfileScreen({
   onResetAll,
   onBack,
 }: ManageProfileScreenProps) {
+  const { isDesktopWeb } = useResponsiveLayout();
   const [majorInput, setMajorInput] = useState<string>(profile.jurusan);
   const [coursesInput, setCoursesInput] = useState<string>(
     profile.courses.join(', ')
@@ -114,11 +120,14 @@ export function ManageProfileScreen({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          contentContainerStyle={styles.container}
+          contentContainerStyle={[
+            styles.container,
+            isDesktopWeb && styles.containerDesktop,
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <Pressable style={styles.backBtn} onPress={onBack}>
+          <Pressable style={[styles.backBtn, webPointerStyle]} onPress={onBack}>
             <Text style={styles.backText}>← Back</Text>
           </Pressable>
 
@@ -317,10 +326,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.cream,
   },
   container: {
+    width: '100%',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 32,
     gap: 12,
+  },
+  containerDesktop: {
+    maxWidth: PROFILE_MAX_WIDTH,
+    alignSelf: 'center',
+    paddingHorizontal: 24,
   },
   backBtn: {
     alignSelf: 'flex-start',
