@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-  FlatList,
+  Animated,
   KeyboardAvoidingView,
+  LayoutChangeEvent,
   Modal,
   Platform,
   Pressable,
@@ -14,6 +15,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { EmptyStateBox } from '../components/EmptyStateBox';
+import { FrostedScrollHeader } from '../components/FrostedScrollHeader';
 import { SectionCard } from '../components/SectionCard';
 import { COLORS, FONTS } from '../theme/tokens';
 import { AnswerItem, QuestionItem } from '../types/studyble';
@@ -102,6 +104,8 @@ export function QnAScreen({
   onAddQuestion,
 }: QnAScreenProps) {
   const { isDesktopWeb } = useResponsiveLayout();
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const [headerHeight, setHeaderHeight] = useState<number>(138);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [askModalVisible, setAskModalVisible] = useState<boolean>(false);
   const [questionDraft, setQuestionDraft] = useState<string>('');
@@ -155,80 +159,110 @@ export function QnAScreen({
     setSearchQuery('');
   };
 
+  const handleHeaderLayout = (event: LayoutChangeEvent) => {
+    const nextH = Math.ceil(event.nativeEvent.layout.height);
+    if (nextH > 0 && nextH !== headerHeight) {
+      setHeaderHeight(nextH);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={[styles.container, isDesktopWeb && styles.containerDesktop]}>
-        {/* Header Row: Title + Dedicated Ask Button */}
-        <View style={styles.headerRow}>
-          <View style={styles.headerCopy}>
-            <Text style={styles.headerTitle}>Q&A</Text>
-            <Text style={styles.headerSubtitle}>
-              Search past answers or ask the study community
-            </Text>
-          </View>
-          <Pressable
-            style={({ pressed }) => [
-              styles.askBtn,
-              webPointerStyle,
-              pressed && styles.askBtnPressed,
-            ]}
-            onPress={() => handleOpenAskModal()}
-            accessibilityRole="button"
-            accessibilityLabel="Ask a new question"
-          >
-            <Ionicons name="add-circle-outline" size={16} color={COLORS.maroon} />
-            <Text style={styles.askBtnText}>Ask</Text>
-          </Pressable>
-        </View>
-
-        {/* Live Search Bar */}
-        <View style={styles.searchBar}>
-          <Ionicons
-            name="search-outline"
-            size={18}
-            color={COLORS.maroon}
-            style={styles.searchIcon}
-          />
-          <TextInput
-            style={styles.searchInput}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search questions or answers..."
-            placeholderTextColor={COLORS.textMuted}
-            returnKeyType="search"
-            autoCorrect={false}
-            accessibilityLabel="Search questions or answers"
-          />
-          {searchQuery.length > 0 ? (
+      <View style={styles.flex}>
+        {/* Sticky Translucent Blurred Header + Live Search Bar on Scroll */}
+        <FrostedScrollHeader
+          scrollY={scrollY}
+          onLayout={handleHeaderLayout}
+          contentStyle={[
+            styles.stickyHeaderInner,
+            isDesktopWeb && styles.containerDesktop,
+          ]}
+        >
+          {/* Header Row: Title + Dedicated Ask Button */}
+          <View style={styles.headerRow}>
+            <View style={styles.headerCopy}>
+              <Text style={styles.headerTitle}>Q&A</Text>
+              <Text style={styles.headerSubtitle}>
+                Search past answers or ask the study community
+              </Text>
+            </View>
             <Pressable
-              style={[styles.clearBtn, webPointerStyle]}
-              onPress={() => setSearchQuery('')}
-              hitSlop={8}
+              style={({ pressed }) => [
+                styles.askBtn,
+                webPointerStyle,
+                pressed && styles.askBtnPressed,
+              ]}
+              onPress={() => handleOpenAskModal()}
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
+              accessibilityLabel="Ask a new question"
             >
-              <Text style={styles.clearBtnText}>✕</Text>
+              <Ionicons
+                name="add-circle-outline"
+                size={16}
+                color={COLORS.maroon}
+              />
+              <Text style={styles.askBtnText}>Ask</Text>
             </Pressable>
-          ) : null}
-        </View>
-
-        {/* Subtle Search Match Banner */}
-        {trimmedQuery.length > 0 && filteredQuestions.length > 0 ? (
-          <View style={styles.matchBanner}>
-            <Text style={styles.matchBannerText}>
-              Found {filteredQuestions.length} similar{' '}
-              {filteredQuestions.length === 1 ? 'question' : 'questions'} — tap
-              to view answers
-            </Text>
           </View>
-        ) : null}
 
-        <FlatList
-          data={filteredQuestions}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
+          {/* Live Search Bar */}
+          <View style={styles.searchBar}>
+            <Ionicons
+              name="search-outline"
+              size={18}
+              color={COLORS.maroon}
+              style={styles.searchIcon}
+            />
+            <TextInput
+              style={styles.searchInput}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search questions or answers..."
+              placeholderTextColor={COLORS.textMuted}
+              returnKeyType="search"
+              autoCorrect={false}
+              accessibilityLabel="Search questions or answers"
+            />
+            {searchQuery.length > 0 ? (
+              <Pressable
+                style={[styles.clearBtn, webPointerStyle]}
+                onPress={() => setSearchQuery('')}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+              >
+                <Text style={styles.clearBtnText}>✕</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </FrostedScrollHeader>
+
+        <View style={[styles.container, isDesktopWeb && styles.containerDesktop]}>
+          <Animated.FlatList
+            data={filteredQuestions}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={[
+              styles.listContent,
+              { paddingTop: headerHeight + 8 },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={16}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              { useNativeDriver: true }
+            )}
+            ListHeaderComponent={
+              trimmedQuery.length > 0 && filteredQuestions.length > 0 ? (
+                <View style={styles.matchBanner}>
+                  <Text style={styles.matchBannerText}>
+                    Found {filteredQuestions.length} similar{' '}
+                    {filteredQuestions.length === 1 ? 'question' : 'questions'}{' '}
+                    — tap to view answers
+                  </Text>
+                </View>
+              ) : undefined
+            }
           ListEmptyComponent={
             trimmedQuery.length > 0 ? (
               <EmptyStateBox
@@ -388,6 +422,7 @@ export function QnAScreen({
             );
           }}
         />
+        </View>
       </View>
 
       {/* Ask New Question Modal */}
@@ -504,15 +539,23 @@ export function QnAScreen({
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.cream,
+  },
+  stickyHeaderInner: {
+    width: '100%',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 8,
   },
   container: {
     flex: 1,
     width: '100%',
     paddingHorizontal: 16,
-    paddingTop: 12,
   },
   containerDesktop: {
     maxWidth: CONTENT_MAX_WIDTH,
@@ -573,7 +616,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 12,
     paddingVertical: Platform.OS === 'ios' ? 10 : 4,
-    marginBottom: 10,
+    marginBottom: 2,
     gap: 8,
   },
   searchIcon: {

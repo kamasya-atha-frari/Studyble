@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   LayoutChangeEvent,
   Pressable,
   SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -14,7 +14,12 @@ import {
   ContainerBounds,
   DraggablePomodoroClock,
 } from '../components/DraggablePomodoroClock';
+import { FrostedScrollHeader } from '../components/FrostedScrollHeader';
 import { PomodoroDurationModal } from '../components/PomodoroDurationModal';
+import {
+  RoomPreviewData,
+  RoomPreviewSheet,
+} from '../components/RoomPreviewSheet';
 import { isFirebaseConfigured } from '../services/firebaseConfig';
 import {
   getSharedRoomId,
@@ -379,13 +384,23 @@ export function RoomsScreen({
     Record<string, number>
   >({});
   const [clockSettingsOpen, setClockSettingsOpen] = useState<boolean>(false);
+  const [previewRoom, setPreviewRoom] = useState<RoomPreviewData | null>(null);
+  const [headerHeight, setHeaderHeight] = useState<number>(84);
   const [stageBounds, setStageBounds] = useState<ContainerBounds>({
     width: windowWidth,
     height: Math.max(320, windowHeight - 140),
   });
+  const scrollY = useRef(new Animated.Value(0)).current;
 
   const isAlarmRinging = isAlarmFinished || secondsLeft === 0;
   const firebaseEnabled = isFirebaseConfigured();
+
+  const handleHeaderLayout = (event: LayoutChangeEvent) => {
+    const nextH = Math.ceil(event.nativeEvent.layout.height);
+    if (nextH > 0 && nextH !== headerHeight) {
+      setHeaderHeight(nextH);
+    }
+  };
 
   const handleStageLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -489,12 +504,15 @@ export function RoomsScreen({
     };
   }, [isFocused, visibleSharedRoomIdsKey]);
 
-  const getRoomLiveCount = (room: StudyRoom): number => {
+  const getRoomRealCount = (room: StudyRoom): number => {
     const sharedId = getSharedRoomId(room);
-    const realCount = firebaseEnabled
+    return firebaseEnabled
       ? liveCountBySharedId[sharedId] ?? 0
       : room.activeStudents;
-    return getDisplayedParticipantCount(realCount);
+  };
+
+  const getRoomLiveCount = (room: StudyRoom): number => {
+    return getDisplayedParticipantCount(getRoomRealCount(room));
   };
 
   const sectionContentWidth = isDesktopWeb
@@ -655,16 +673,43 @@ export function RoomsScreen({
           </View>
         </View>
 
-        {/* Bottom-right: Recessed / cutout circular ↗ indicator nestled into the corner */}
-        <View style={styles.arrowCutoutCollar} pointerEvents="none">
-          <View
-            style={[
+        {/* Bottom-right: Recessed / cutout circular ↗ button opening Room Preview Bottom Sheet */}
+        <View style={styles.arrowCutoutCollar}>
+          <Pressable
+            style={({ pressed }) => [
               styles.arrowBadge,
+              webPointerStyle,
               {
                 backgroundColor: theme.arrowBg,
                 borderColor: theme.arrowBorder,
               },
+              pressed && styles.arrowBadgePressed,
             ]}
+            onPress={(event) => {
+              event.stopPropagation?.();
+              const isMajorRoom =
+                Boolean(item.majorName) || item.id.startsWith('major-');
+              setPreviewRoom({
+                room: item,
+                subtitle: options.subtitle,
+                categoryLabel: isMajorRoom
+                  ? 'My Major'
+                  : item.category === 'General'
+                  ? 'General Room'
+                  : item.category === 'Course'
+                  ? 'My Course'
+                  : 'My Interest',
+                iconName: theme.iconName,
+                badgeBg: theme.tileBg,
+                badgeIconColor: theme.iconColor,
+                liveCount,
+                realCount: getRoomRealCount(item),
+                liveUnit: options.liveUnit ?? 'studying',
+              });
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`Preview ${item.title} room`}
           >
             <Ionicons
               name="arrow-up"
@@ -672,7 +717,7 @@ export function RoomsScreen({
               color={theme.arrowColor}
               style={styles.diagonalArrowIcon}
             />
-          </View>
+          </Pressable>
         </View>
       </Pressable>
     );
@@ -681,17 +726,29 @@ export function RoomsScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.flex} onLayout={handleStageLayout}>
-        <ScrollView
-          style={styles.flex}
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
+        {/* Sticky Translucent Blurred Header on Scroll */}
+        <FrostedScrollHeader
+          scrollY={scrollY}
+          onLayout={handleHeaderLayout}
+          contentStyle={styles.headerBlock}
         >
-          {/* Centered Studyble Header */}
-          <View style={styles.headerBlock}>
-            <Text style={styles.brandEyebrow}>PERSONALIZED LIVE STUDY ROOMS</Text>
-            <Text style={styles.headerTitle}>Studyble</Text>
-          </View>
+          <Text style={styles.brandEyebrow}>PERSONALIZED LIVE STUDY ROOMS</Text>
+          <Text style={styles.headerTitle}>Studyble</Text>
+        </FrostedScrollHeader>
 
+        <Animated.ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingTop: headerHeight + 12 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true }
+          )}
+        >
           <View style={styles.sectionsContainer}>
             {/* 1. GENERAL ROOM (Always visible to everyone) */}
             {generalOpenRoom ? (
@@ -869,7 +926,7 @@ export function RoomsScreen({
               )}
             </View>
           </View>
-        </ScrollView>
+        </Animated.ScrollView>
 
         {/* Draggable Transparent Pomodoro Alarm Clock Mascot (1x Tap: Open Settings) */}
         <DraggablePomodoroClock
@@ -882,6 +939,12 @@ export function RoomsScreen({
           onPress={() => setClockSettingsOpen(true)}
         />
       </View>
+
+      <RoomPreviewSheet
+        preview={previewRoom}
+        onClose={() => setPreviewRoom(null)}
+        onJoinRoom={onEnterLiveRoom}
+      />
 
       <PomodoroDurationModal
         visible={clockSettingsOpen}
@@ -910,7 +973,6 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
-    paddingTop: 18,
     paddingBottom: 120,
   },
   headerBlock: {
@@ -918,7 +980,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
-    marginBottom: 18,
+    paddingTop: 14,
+    paddingBottom: 10,
     gap: 2,
   },
   brandEyebrow: {
@@ -1115,6 +1178,10 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
+  },
+  arrowBadgePressed: {
+    transform: [{ scale: 0.92 }],
+    opacity: 0.9,
   },
   diagonalArrowIcon: {
     transform: [{ rotate: '45deg' }],
