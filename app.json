@@ -6,13 +6,19 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#5A1120"
+    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.studyble.app"
+      "bundleIdentifier": "com.studyble.app",
+      "icon": "./assets/icon.png"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#5A1120",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -28,13 +34,25 @@
       "package": "com.studyble.app"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Studyble",
+      "shortName": "Studyble",
+      "themeColor": "#5A1120",
+      "backgroundColor": "#FFFDF7"
     },
     "plugins": [
       "expo-audio",
       "expo-camera",
       "expo-font",
-      "expo-splash-screen",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 220,
+          "resizeMode": "contain",
+          "backgroundColor": "#5A1120"
+        }
+      ],
       "expo-sharing",
       "@livekit/react-native-expo-plugin",
       "@config-plugins/react-native-webrtc"
