@@ -13,8 +13,8 @@ import { BlurView } from 'expo-blur';
 const WEB_FROSTED_STYLE: ViewStyle | undefined =
   Platform.OS === 'web'
     ? ({
-        backdropFilter: 'blur(14px)',
-        WebkitBackdropFilter: 'blur(14px)',
+        backdropFilter: 'blur(16px)',
+        WebkitBackdropFilter: 'blur(16px)',
       } as unknown as ViewStyle)
     : undefined;
 
@@ -38,7 +38,7 @@ export function FrostedScrollHeader({
   onLayout,
 }: FrostedScrollHeaderProps) {
   const blurOpacity = scrollY.interpolate({
-    inputRange: [4, 42],
+    inputRange: [8, 44],
     outputRange: [0, 1],
     extrapolate: 'clamp',
   });
@@ -55,7 +55,7 @@ export function FrostedScrollHeader({
         ) : (
           <>
             <BlurView
-              intensity={46}
+              intensity={45}
               tint="light"
               style={StyleSheet.absoluteFill}
             />
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255, 253, 247, 0.78)',
+    backgroundColor: 'rgba(255, 253, 247, 0.72)',
   },
   nativeCreamTint: {
     position: 'absolute',
@@ -101,7 +101,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255, 253, 247, 0.68)',
+    backgroundColor: 'rgba(255, 253, 247, 0.44)',
   },
   bottomHairline: {
     position: 'absolute',

@@ -1,14 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  Animated,
+  LayoutChangeEvent,
   Modal,
   Pressable,
   SafeAreaView,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { FrostedScrollHeader } from '../components/FrostedScrollHeader';
 import { SectionCard } from '../components/SectionCard';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
@@ -46,9 +48,24 @@ export function ProfileScreen({
   onResetAll,
 }: ProfileScreenProps) {
   const { isDesktopWeb } = useResponsiveLayout();
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const [headerHeight, setHeaderHeight] = useState<number>(52);
   const [resetConfirmVisible, setResetConfirmVisible] =
     useState<boolean>(false);
   const badgeCount = profile.specialistBadges.length;
+
+  const handleHeaderLayout = (event: LayoutChangeEvent) => {
+    const nextH = Math.ceil(event.nativeEvent.layout.height);
+    if (nextH > 0 && nextH !== headerHeight) {
+      setHeaderHeight(nextH);
+    }
+  };
+
+  const compactUserOpacity = scrollY.interpolate({
+    inputRange: [110, 165],
+    outputRange: [0, 1],
+    extrapolate: 'clamp',
+  });
 
   const progression = useMemo(
     () => getProgressionInfo(profile.points),
@@ -67,19 +84,50 @@ export function ProfileScreen({
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView
-        contentContainerStyle={[
-          styles.container,
-          isDesktopWeb && styles.containerDesktop,
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        <View
-          style={[
-            styles.contentInner,
+      <View style={styles.flex}>
+        {/* Sticky Frosted Translucent Header on Scroll */}
+        <FrostedScrollHeader
+          scrollY={scrollY}
+          onLayout={handleHeaderLayout}
+          contentStyle={[
+            styles.stickyHeaderInner,
             isDesktopWeb && styles.contentInnerDesktop,
           ]}
         >
+          <Text style={styles.stickyHeaderTitle}>Profile</Text>
+          {profile.studentName ? (
+            <Animated.Text
+              style={[
+                styles.stickyUsernamePill,
+                { opacity: compactUserOpacity },
+              ]}
+              numberOfLines={1}
+            >
+              @{profile.studentName}
+            </Animated.Text>
+          ) : null}
+        </FrostedScrollHeader>
+
+        <Animated.ScrollView
+          style={styles.flex}
+          contentContainerStyle={[
+            styles.container,
+            isDesktopWeb && styles.containerDesktop,
+            { paddingTop: headerHeight + 12 },
+          ]}
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={16}
+          onScroll={Animated.event(
+            [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+            { useNativeDriver: true }
+          )}
+        >
+          <View
+            style={[
+              styles.contentInner,
+              isDesktopWeb && styles.contentInnerDesktop,
+            ]}
+          >
         {/* Centered Circular Ring Avatar With ONLY Username Underneath */}
         <View style={styles.profileHeader}>
           <View style={styles.avatarOuterRing}>
@@ -336,7 +384,8 @@ export function ProfileScreen({
           </SectionCard>
         </View>
         </View>
-      </ScrollView>
+        </Animated.ScrollView>
+      </View>
 
       {/* Reset Demo Data Confirmation Modal */}
       <Modal
@@ -380,15 +429,43 @@ export function ProfileScreen({
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   safeArea: {
     flex: 1,
     backgroundColor: COLORS.cream,
   },
+  stickyHeaderInner: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 11,
+  },
+  stickyHeaderTitle: {
+    fontSize: 17,
+    fontFamily: FONTS.extraBold,
+    color: COLORS.maroon,
+    letterSpacing: -0.2,
+  },
+  stickyUsernamePill: {
+    fontSize: 12,
+    fontFamily: FONTS.bold,
+    color: COLORS.maroon,
+    backgroundColor: COLORS.babyPink,
+    paddingHorizontal: 9,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
   container: {
     flexGrow: 1,
     paddingHorizontal: 16,
-    paddingTop: 22,
-    paddingBottom: 34,
+    paddingBottom: 110,
   },
   containerDesktop: {
     paddingHorizontal: 24,
