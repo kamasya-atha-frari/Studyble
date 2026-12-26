@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Image,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -17,8 +18,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
-import { SectionCard } from '../components/SectionCard';
+import { Ionicons } from '@expo/vector-icons';
 import { validateUsernameFormat } from '../services/usernameRegistry';
 import { ACADEMIC_MAJOR_OPTIONS } from '../storage/storage';
 import { COLORS, FONTS } from '../theme/tokens';
@@ -28,8 +28,16 @@ import {
   webPointerStyle,
 } from '../utils/responsive';
 
-export type OnboardingStep = 'welcome' | 'major' | 'courses' | 'interests';
-export type WelcomeEntryMode = 'signup' | 'signin';
+const MASCOT_IMAGE = require('../../assets/pomodoro-alarm.png');
+
+export type OnboardingStep =
+  | 'welcome'
+  | 'signin'
+  | 'intro'
+  | 'major'
+  | 'courses'
+  | 'interests'
+  | 'ready';
 
 export interface OnboardingPayload {
   studentName: string;
@@ -47,6 +55,7 @@ export interface UsernameActionResult {
 interface OnboardingFlowScreenProps {
   initialStep?: OnboardingStep;
   initialUsername?: string;
+  isSplashVisible?: boolean;
   onCheckNewUsername: (username: string) => Promise<UsernameActionResult>;
   onSignInExistingUser: (username: string) => Promise<UsernameActionResult>;
   onCompleteNewUserSetup: (
@@ -54,7 +63,20 @@ interface OnboardingFlowScreenProps {
   ) => Promise<UsernameActionResult>;
 }
 
+type IoniconsName = React.ComponentProps<typeof Ionicons>['name'];
+
 const MAJOR_OPTIONS: ReadonlyArray<string> = ACADEMIC_MAJOR_OPTIONS;
+
+const MAJOR_ICONS: Record<string, IoniconsName> = {
+  'Information Systems Management': 'hardware-chip-outline',
+  'Computer Science': 'code-slash-outline',
+  Economics: 'trending-up-outline',
+  Business: 'briefcase-outline',
+  Psychology: 'heart-outline',
+  Mathematics: 'calculator-outline',
+  Statistics: 'stats-chart-outline',
+  'Visual Communication Design': 'color-palette-outline',
+};
 
 const COURSES_BY_MAJOR: Record<string, ReadonlyArray<string>> = {
   'Information Systems Management': [
@@ -151,6 +173,63 @@ const INTEREST_OPTIONS: ReadonlyArray<string> = [
   'Photography',
 ];
 
+const INTEREST_ICONS: Record<string, IoniconsName> = {
+  Art: 'color-palette-outline',
+  'Food & Drink': 'cafe-outline',
+  'Sports & Gym': 'fitness-outline',
+  'Social Impact': 'people-outline',
+  Reading: 'book-outline',
+  Music: 'musical-notes-outline',
+  'UI Design': 'layers-outline',
+  'Study Habits': 'timer-outline',
+  Coding: 'code-slash-outline',
+  Photography: 'camera-outline',
+};
+
+function getCourseIcon(course: string): IoniconsName {
+  const lower = course.toLowerCase();
+  if (lower.includes('stat') || lower.includes('probab') || lower.includes('regress') || lower.includes('analy')) {
+    return 'stats-chart-outline';
+  }
+  if (lower.includes('math') || lower.includes('calc') || lower.includes('algebra') || lower.includes('equat')) {
+    return 'calculator-outline';
+  }
+  if (lower.includes('program') || lower.includes('algorithm') || lower.includes('cod')) {
+    return 'code-slash-outline';
+  }
+  if (lower.includes('database') || lower.includes('data')) {
+    return 'server-outline';
+  }
+  if (lower.includes('account')) {
+    return 'receipt-outline';
+  }
+  if (lower.includes('financ')) {
+    return 'wallet-outline';
+  }
+  if (lower.includes('econ')) {
+    return 'trending-up-outline';
+  }
+  if (lower.includes('entrepreneur')) {
+    return 'rocket-outline';
+  }
+  if (lower.includes('market') || lower.includes('brand')) {
+    return 'megaphone-outline';
+  }
+  if (lower.includes('management')) {
+    return 'people-outline';
+  }
+  if (lower.includes('psych')) {
+    return 'heart-outline';
+  }
+  if (lower.includes('design') || lower.includes('typo') || lower.includes('art') || lower.includes('illustra')) {
+    return 'color-palette-outline';
+  }
+  if (lower.includes('network') || lower.includes('operating')) {
+    return 'hardware-chip-outline';
+  }
+  return 'school-outline';
+}
+
 function DismissKeyboardContainer({
   children,
   style,
@@ -168,37 +247,102 @@ function DismissKeyboardContainer({
   );
 }
 
+/**
+ * Lightweight typewriter hook supporting single messages or multi-phase sequences.
+ */
+function useTypewriterSequence(
+  messages: ReadonlyArray<string>,
+  activeKey: string,
+  charDelayMs = 26,
+  pauseBetweenMs = 680
+): { text: string; isComplete: boolean; phaseIndex: number } {
+  const [phaseIndex, setPhaseIndex] = useState<number>(0);
+  const [displayed, setDisplayed] = useState<string>('');
+  const [isComplete, setIsComplete] = useState<boolean>(false);
+
+  const messagesSig = messages.join('\u0000');
+
+  useEffect(() => {
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    const list = messagesSig.split('\u0000').filter((s) => s.length > 0);
+    if (list.length === 0) {
+      setDisplayed('');
+      setIsComplete(true);
+      return undefined;
+    }
+
+    setPhaseIndex(0);
+    setDisplayed('');
+    setIsComplete(false);
+
+    let pIdx = 0;
+    let cIdx = 0;
+
+    const tick = () => {
+      if (cancelled) return;
+      const current = list[pIdx] ?? '';
+      if (cIdx < current.length) {
+        cIdx += 1;
+        setDisplayed(current.slice(0, cIdx));
+        timerId = setTimeout(tick, charDelayMs);
+        return;
+      }
+
+      if (pIdx + 1 < list.length) {
+        timerId = setTimeout(() => {
+          if (cancelled) return;
+          pIdx += 1;
+          cIdx = 0;
+          setPhaseIndex(pIdx);
+          setDisplayed('');
+          tick();
+        }, pauseBetweenMs);
+        return;
+      }
+
+      setIsComplete(true);
+    };
+
+    timerId = setTimeout(tick, 110);
+
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
+  }, [messagesSig, activeKey, charDelayMs, pauseBetweenMs]);
+
+  return { text: displayed, isComplete, phaseIndex };
+}
+
 export function OnboardingFlowScreen({
   initialStep = 'welcome',
   initialUsername = '',
+  isSplashVisible = false,
   onCheckNewUsername,
   onSignInExistingUser,
   onCompleteNewUserSetup,
 }: OnboardingFlowScreenProps) {
   const { isDesktopWeb } = useResponsiveLayout();
   const [step, setStep] = useState<OnboardingStep>(initialStep);
-  const [entryMode, setEntryMode] = useState<WelcomeEntryMode>(
-    initialUsername.trim().length > 0 ? 'signin' : 'signup'
-  );
 
-  // Entrance animation for the opening welcome view
-  const heroOpacity = useRef(new Animated.Value(0)).current;
-  const heroScale = useRef(new Animated.Value(0.95)).current;
-
-  // Step 1: Username entry (Create New Username vs Sign In With Existing Username)
+  // Username & submission state
   const [username, setUsername] = useState<string>(initialUsername.trim());
   const [usernameError, setUsernameError] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  // Academic setup for new usernames: Major -> Courses -> Interests
-  const [selectedMajor, setSelectedMajor] = useState<string>(MAJOR_OPTIONS[0]);
+  // Academic onboarding selections (01/03 Major, 02/03 Courses, 03/03 Interests)
+  const [selectedMajor, setSelectedMajor] = useState<string>('');
   const [selectedCourses, setSelectedCourses] = useState<string[]>([]);
   const [customCourse, setCustomCourse] = useState<string>('');
-  const [courseError, setCourseError] = useState<string>('');
 
   const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
   const [customInterest, setCustomInterest] = useState<string>('');
-  const [interestError, setInterestError] = useState<string>('');
+
+  // Mascot animations
+  const mascotFloatAnim = useRef(new Animated.Value(0)).current;
+  const mascotPopAnim = useRef(new Animated.Value(1)).current;
+  const progressAnim = useRef(new Animated.Value(1 / 3)).current;
 
   useEffect(() => {
     setStep(initialStep);
@@ -207,33 +351,103 @@ export function OnboardingFlowScreen({
   useEffect(() => {
     const trimmed = initialUsername.trim();
     setUsername(trimmed);
-    setEntryMode(trimmed.length > 0 ? 'signin' : 'signup');
     setUsernameError('');
   }, [initialUsername]);
 
+  // Gentle floating bob for hero mascot views (Welcome, Intro, Ready, Sign In)
   useEffect(() => {
-    if (step !== 'welcome') return;
-    heroOpacity.setValue(0);
-    heroScale.setValue(0.95);
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(mascotFloatAnim, {
+          toValue: -7,
+          duration: 1350,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(mascotFloatAnim, {
+          toValue: 0,
+          duration: 1350,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [mascotFloatAnim]);
 
-    Animated.parallel([
-      Animated.timing(heroOpacity, {
-        toValue: 1,
-        duration: 420,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.spring(heroScale, {
-        toValue: 1,
-        friction: 7,
-        tension: 95,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [step, heroOpacity, heroScale]);
+  // Subtle mascot pop on every step transition
+  useEffect(() => {
+    mascotPopAnim.setValue(0.86);
+    Animated.spring(mascotPopAnim, {
+      toValue: 1,
+      friction: 5,
+      tension: 135,
+      useNativeDriver: true,
+    }).start();
+  }, [step, mascotPopAnim]);
+
+  // Smooth Rich Maroon progress bar animation for 01/03, 02/03, 03/03
+  const questionnaireStepIndex =
+    step === 'major' ? 1 : step === 'courses' ? 2 : step === 'interests' ? 3 : 0;
+
+  useEffect(() => {
+    if (questionnaireStepIndex === 0) return;
+    Animated.timing(progressAnim, {
+      toValue: questionnaireStepIndex / 3,
+      duration: 320,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [questionnaireStepIndex, progressAnim]);
+
+  // Typewriter sequences per screen
+  const welcomeTagline = useTypewriterSequence(
+    !isSplashVisible ? ['Study together. Help peers. Stay focused.'] : [],
+    step === 'welcome' && !isSplashVisible ? 'welcome-active' : 'inactive-welcome',
+    28
+  );
+
+  const introSpeech = useTypewriterSequence(
+    ['Hi there!', 'Just 3 quick questions before we set up your study rooms!'],
+    step === 'intro' ? 'intro' : 'inactive-intro',
+    26,
+    650
+  );
+
+  const stepPromptText =
+    step === 'major'
+      ? "What's your major?"
+      : step === 'courses'
+      ? 'Which courses are you taking?'
+      : step === 'interests'
+      ? 'What are your interests?'
+      : '';
+
+  const stepSpeech = useTypewriterSequence(
+    [stepPromptText],
+    `step-${step}`,
+    24
+  );
+
+  const readySpeech = useTypewriterSequence(
+    [
+      "Finally, you're here! I saved you a comfy study spot. Ready to study together?",
+    ],
+    step === 'ready' ? 'ready' : 'inactive-ready',
+    22
+  );
+
+  const signInSpeech = useTypewriterSequence(
+    ['Welcome back! Enter your username to jump right into your study rooms.'],
+    step === 'signin' ? 'signin' : 'inactive-signin',
+    22
+  );
 
   const availableCourses = useMemo(() => {
-    const majorCourses = COURSES_BY_MAJOR[selectedMajor] ?? CORE_COURSES;
+    const majorCourses = selectedMajor
+      ? COURSES_BY_MAJOR[selectedMajor] ?? CORE_COURSES
+      : CORE_COURSES;
     return Array.from(
       new Set([...majorCourses, ...CORE_COURSES, ...selectedCourses])
     );
@@ -244,7 +458,23 @@ export function OnboardingFlowScreen({
     [selectedInterests]
   );
 
-  const handleSubmitUsername = async () => {
+  const handleStartNewUserFlow = () => {
+    setUsername('');
+    setUsernameError('');
+    setSelectedMajor('');
+    setSelectedCourses([]);
+    setCustomCourse('');
+    setSelectedInterests([]);
+    setCustomInterest('');
+    setStep('intro');
+  };
+
+  const handleOpenSignIn = () => {
+    setUsernameError('');
+    setStep('signin');
+  };
+
+  const handleSubmitSignIn = async () => {
     if (isSubmitting) return;
     const clean = username.trim();
     const formatError = validateUsernameFormat(clean);
@@ -256,36 +486,13 @@ export function OnboardingFlowScreen({
     setUsernameError('');
     setIsSubmitting(true);
     try {
-      if (entryMode === 'signin') {
-        const result = await onSignInExistingUser(clean);
-        if (!result.ok) {
-          setUsernameError(
-            result.error ||
-              'Username not found. Create a new username instead.'
-          );
-        }
-        return;
-      }
-
-      // Create New Username mode: verify uniqueness in Firebase RTDB before onboarding
-      const result = await onCheckNewUsername(clean);
+      const result = await onSignInExistingUser(clean);
       if (!result.ok) {
         setUsernameError(
           result.error ||
-            'Username is already taken. Please choose another username.'
+            'Username not found. Tap back and choose GET STARTED to create a new account.'
         );
-        return;
       }
-
-      setUsername(clean);
-      setSelectedMajor(MAJOR_OPTIONS[0]);
-      setSelectedCourses([]);
-      setCustomCourse('');
-      setCourseError('');
-      setSelectedInterests([]);
-      setCustomInterest('');
-      setInterestError('');
-      setStep('major');
     } finally {
       setIsSubmitting(false);
     }
@@ -297,7 +504,6 @@ export function OnboardingFlowScreen({
         ? prev.filter((item) => item !== course)
         : [...prev, course]
     );
-    if (courseError) setCourseError('');
   };
 
   const handleAddCustomCourse = () => {
@@ -309,17 +515,6 @@ export function OnboardingFlowScreen({
       setSelectedCourses((prev) => [...prev, clean]);
     }
     setCustomCourse('');
-    if (courseError) setCourseError('');
-  };
-
-  const handleContinueFromCourses = () => {
-    if (selectedCourses.length === 0) {
-      setCourseError('Please select at least 1 course to continue.');
-      return;
-    }
-    setCourseError('');
-    setInterestError('');
-    setStep('interests');
   };
 
   const toggleInterest = (interest: string) => {
@@ -328,7 +523,6 @@ export function OnboardingFlowScreen({
         ? prev.filter((item) => item !== interest)
         : [...prev, interest]
     );
-    if (interestError) setInterestError('');
   };
 
   const handleAddCustomInterest = () => {
@@ -340,538 +534,916 @@ export function OnboardingFlowScreen({
       setSelectedInterests((prev) => [...prev, clean]);
     }
     setCustomInterest('');
-    if (interestError) setInterestError('');
   };
 
-  const handleFinishNewUserSetup = async () => {
+  const handleFinishReadySetup = async () => {
     if (isSubmitting) return;
     const cleanName = username.trim();
-    if (!cleanName) {
-      setStep('welcome');
-      setEntryMode('signup');
-      setUsernameError('Please enter a username to continue.');
-      return;
-    }
-    if (selectedInterests.length === 0) {
-      setInterestError('Please select at least 1 interest to continue.');
+    const formatError = validateUsernameFormat(cleanName);
+    if (formatError) {
+      setUsernameError(formatError);
       return;
     }
 
-    setInterestError('');
+    setUsernameError('');
     setIsSubmitting(true);
     try {
+      // Verify username availability cleanly before committing full setup
+      const checkRes = await onCheckNewUsername(cleanName);
+      if (!checkRes.ok) {
+        setUsernameError(
+          checkRes.error ||
+            'Username is already taken. Please choose another username.'
+        );
+        return;
+      }
+
       const result = await onCompleteNewUserSetup({
         studentName: cleanName,
         jurusan: selectedMajor.trim() || MAJOR_OPTIONS[0],
         courses: selectedCourses,
         interests: selectedInterests,
       });
+
       if (!result.ok) {
-        if (result.alreadyTaken) {
-          setStep('welcome');
-          setEntryMode('signup');
-          setUsernameError(
-            result.error ||
-              'Username is already taken. Please choose another username.'
-          );
-        } else {
-          setInterestError(
-            result.error || 'Could not save your profile. Please try again.'
-          );
-        }
+        setUsernameError(
+          result.error ||
+            (result.alreadyTaken
+              ? 'Username is already taken. Please choose another username.'
+              : 'Could not save your profile. Please try again.')
+        );
       }
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // STEP 1: Clean "studyble" Opening / Username Entry View
+  // =========================================================================
+  // SCREEN 1: WELCOME SCREEN (Warm Cream #FFFDF7, Mascot, Typewriter Tagline)
+  // =========================================================================
   if (step === 'welcome') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View
+          style={[
+            styles.screenWrap,
+            isDesktopWeb && styles.desktopCenterWrap,
+          ]}
+        >
+          <View style={styles.welcomeCenter}>
+            <View style={styles.welcomeMascotCircle}>
+              <Animated.Image
+                source={MASCOT_IMAGE}
+                resizeMode="contain"
+                style={[
+                  styles.heroMascot,
+                  {
+                    transform: [
+                      { translateY: mascotFloatAnim },
+                      { scale: mascotPopAnim },
+                    ],
+                  },
+                ]}
+              />
+            </View>
+
+            <Text style={styles.welcomeWordmark}>studyble</Text>
+
+            <View style={styles.taglineSlot}>
+              <Text style={styles.welcomeTagline}>
+                {welcomeTagline.text}
+                {!welcomeTagline.isComplete ? (
+                  <Text style={styles.typeCursor}>|</Text>
+                ) : null}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.welcomeFooter}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.primaryMaroonBtn,
+                webPointerStyle,
+                pressed && styles.btnPressed,
+              ]}
+              onPress={handleStartNewUserFlow}
+              accessibilityRole="button"
+              accessibilityLabel="Get Started"
+            >
+              <Text style={styles.primaryMaroonBtnText}>GET STARTED</Text>
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.secondaryOutlineBtn,
+                webPointerStyle,
+                pressed && styles.btnPressed,
+              ]}
+              onPress={handleOpenSignIn}
+              accessibilityRole="button"
+              accessibilityLabel="I already have an account"
+            >
+              <Text style={styles.secondaryOutlineBtnText}>
+                I ALREADY HAVE AN ACCOUNT
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // =========================================================================
+  // SCREEN 1B: RETURNING USER SIGN-IN SCREEN
+  // =========================================================================
+  if (step === 'signin') {
+    const canSignIn = username.trim().length > 0 && !isSubmitting;
     return (
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
+          <View
+            style={[
+              styles.topNavBar,
+              isDesktopWeb && styles.desktopCenterWrap,
+            ]}
+          >
+            <Pressable
+              style={[styles.backIconBtn, webPointerStyle]}
+              onPress={() => {
+                setUsernameError('');
+                setStep('welcome');
+              }}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Welcome"
+            >
+              <Ionicons name="arrow-back" size={22} color="#5A1120" />
+            </Pressable>
+            <Text style={styles.topNavTitle}>Sign In</Text>
+            <View style={styles.topNavSpacer} />
+          </View>
+
           <ScrollView
-            contentContainerStyle={styles.welcomeScrollContent}
+            contentContainerStyle={styles.centerScrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
             <DismissKeyboardContainer
               style={[
-                styles.welcomeInner,
+                styles.speechCenterBlock,
                 isDesktopWeb && styles.desktopCenterWrap,
               ]}
             >
-              <Animated.View
+              {/* Speech Bubble Above Mascot */}
+              <View style={styles.speechBubbleWrap}>
+                <View style={styles.speechBubble}>
+                  <Text style={styles.speechBubbleText}>
+                    {signInSpeech.text}
+                    {!signInSpeech.isComplete ? (
+                      <Text style={styles.typeCursor}>|</Text>
+                    ) : null}
+                  </Text>
+                </View>
+                <View style={styles.speechTailDown} />
+              </View>
+
+              <Animated.Image
+                source={MASCOT_IMAGE}
+                resizeMode="contain"
                 style={[
-                  styles.heroHeader,
+                  styles.mediumMascot,
                   {
-                    opacity: heroOpacity,
-                    transform: [{ scale: heroScale }],
+                    transform: [
+                      { translateY: mascotFloatAnim },
+                      { scale: mascotPopAnim },
+                    ],
                   },
                 ]}
-              >
-                <View style={styles.splashBadge}>
-                  <Text style={styles.splashBadgeText}>STUDY CO-WORKING</Text>
-                </View>
-                <Text style={styles.splashWordmark}>studyble</Text>
-                <Text style={styles.splashTagline}>
-                  Calm virtual study rooms, shared focus blocks & friendly peer
-                  Q&A
-                </Text>
-              </Animated.View>
+              />
 
-              <SectionCard style={styles.card}>
-                <View style={styles.modeSwitchRow}>
-                  <Pressable
-                    style={[
-                      styles.modeTabBtn,
-                      webPointerStyle,
-                      entryMode === 'signup' && styles.modeTabBtnActive,
-                    ]}
-                    onPress={() => {
-                      if (isSubmitting) return;
-                      setEntryMode('signup');
-                      setUsernameError('');
-                    }}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: entryMode === 'signup' }}
-                  >
-                    <Text
-                      style={[
-                        styles.modeTabText,
-                        entryMode === 'signup' && styles.modeTabTextActive,
-                      ]}
-                    >
-                      Create Username
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    style={[
-                      styles.modeTabBtn,
-                      webPointerStyle,
-                      entryMode === 'signin' && styles.modeTabBtnActive,
-                    ]}
-                    onPress={() => {
-                      if (isSubmitting) return;
-                      setEntryMode('signin');
-                      setUsernameError('');
-                    }}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: entryMode === 'signin' }}
-                  >
-                    <Text
-                      style={[
-                        styles.modeTabText,
-                        entryMode === 'signin' && styles.modeTabTextActive,
-                      ]}
-                    >
-                      Sign In
-                    </Text>
-                  </Pressable>
-                </View>
-
-                <Text style={styles.sectionEyebrow}>
-                  {entryMode === 'signup' ? 'NEW ACCOUNT' : 'RETURNING MEMBER'}
-                </Text>
-                <Text style={styles.cardTitle}>
-                  {entryMode === 'signup'
-                    ? 'Create a unique username'
-                    : 'Sign in with username'}
-                </Text>
-                <Text style={styles.helperText}>
-                  {entryMode === 'signup'
-                    ? 'Pick a unique username to reserve your Studyble profile, then select your Major, Courses, and Interests.'
-                    : 'Enter your existing Studyble username to restore your saved profile and jump straight into Study Rooms.'}
-                </Text>
-
-                <Text style={styles.fieldLabel}>Username</Text>
+              <View style={styles.usernameCard}>
+                <Text style={styles.fieldLabel}>USERNAME</Text>
                 <TextInput
-                  style={[styles.input, usernameError ? styles.inputError : null]}
+                  style={[
+                    styles.input,
+                    usernameError ? styles.inputError : null,
+                  ]}
                   value={username}
                   onChangeText={(text) => {
                     setUsername(text);
                     if (usernameError) setUsernameError('');
                   }}
-                  placeholder={
-                    entryMode === 'signup'
-                      ? 'Enter a unique username'
-                      : 'Enter your username'
-                  }
+                  placeholder="Enter your username"
                   placeholderTextColor={COLORS.textMuted}
                   autoCapitalize="none"
                   autoCorrect={false}
                   editable={!isSubmitting}
                   returnKeyType="done"
-                  onSubmitEditing={() => void handleSubmitUsername()}
+                  onSubmitEditing={() => void handleSubmitSignIn()}
                   accessibilityLabel="Username"
                 />
-
                 {usernameError ? (
                   <Text style={styles.errorText}>{usernameError}</Text>
                 ) : null}
-
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.primaryButterBtn,
-                    webPointerStyle,
-                    isSubmitting && styles.btnDisabled,
-                    pressed && !isSubmitting && styles.btnPressed,
-                  ]}
-                  onPress={() => void handleSubmitUsername()}
-                  disabled={isSubmitting}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    entryMode === 'signup' ? 'Create Username' : 'Sign In'
-                  }
-                >
-                  {isSubmitting ? (
-                    <View style={styles.btnLoadingRow}>
-                      <ActivityIndicator size="small" color={COLORS.maroon} />
-                      <Text style={styles.primaryButterBtnText}>
-                        {entryMode === 'signup'
-                          ? 'Checking username...'
-                          : 'Signing in...'}
-                      </Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.primaryButterBtnText}>
-                      {entryMode === 'signup'
-                        ? 'Create Username →'
-                        : 'Sign In →'}
-                    </Text>
-                  )}
-                </Pressable>
-              </SectionCard>
+              </View>
             </DismissKeyboardContainer>
           </ScrollView>
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    );
-  }
 
-  // STEP 2 (New User): Major Selection
-  if (step === 'major') {
-    return (
-      <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView
-          style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        >
-          <ScrollView
-            contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <DismissKeyboardContainer
+          <View style={styles.stickyFooterOuter}>
+            <View
               style={[
-                styles.stepInner,
+                styles.stickyFooterInner,
                 isDesktopWeb && styles.desktopCenterWrap,
               ]}
             >
               <Pressable
-                style={styles.backLink}
-                onPress={() => setStep('welcome')}
+                style={({ pressed }) => [
+                  styles.primaryMaroonBtn,
+                  !canSignIn && styles.primaryMaroonBtnDisabled,
+                  webPointerStyle,
+                  pressed && canSignIn && styles.btnPressed,
+                ]}
+                onPress={() => void handleSubmitSignIn()}
+                disabled={!canSignIn}
+                accessibilityRole="button"
+                accessibilityLabel="Sign In"
               >
-                <Text style={styles.backLinkText}>← Back to Username</Text>
-              </Pressable>
-
-              <View style={styles.brandHeader}>
-                <Text style={styles.stepPill}>STEP 1 OF 3</Text>
-                <Text style={styles.pageTitle}>Choose Your Major</Text>
-                <Text style={styles.pageSubtitle}>
-                  Hi {username.trim()}! Pick your major to highlight your Major
-                  live room inside General and get matching course suggestions
-                </Text>
-              </View>
-
-              <SectionCard style={styles.card}>
-                <Text style={styles.sectionEyebrow}>ACADEMIC MAJOR</Text>
-                <Text style={styles.helperText}>
-                  Select your study program from the list below:
-                </Text>
-
-                <View style={styles.pickerContainer}>
-                  <Picker
-                    selectedValue={selectedMajor}
-                    onValueChange={(value) => setSelectedMajor(String(value))}
-                    style={styles.picker}
-                    dropdownIconColor={COLORS.maroon}
+                {isSubmitting ? (
+                  <View style={styles.btnLoadingRow}>
+                    <ActivityIndicator size="small" color="#FFFDF7" />
+                    <Text style={styles.primaryMaroonBtnText}>SIGNING IN...</Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={[
+                      styles.primaryMaroonBtnText,
+                      !canSignIn && styles.primaryMaroonBtnTextDisabled,
+                    ]}
                   >
-                    {MAJOR_OPTIONS.map((major) => (
-                      <Picker.Item
-                        key={major}
-                        label={major}
-                        value={major}
-                        color={COLORS.maroon}
-                      />
-                    ))}
-                  </Picker>
-                </View>
-
-                <View style={styles.selectedPreviewPill}>
-                  <Text style={styles.selectedPreviewText}>
-                    Selected Major: {selectedMajor}
+                    SIGN IN
                   </Text>
-                </View>
-
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.primaryButterBtn,
-                    pressed && styles.btnPressed,
-                  ]}
-                  onPress={() => {
-                    setCourseError('');
-                    setStep('courses');
-                  }}
-                >
-                  <Text style={styles.primaryButterBtnText}>
-                    Continue to Courses →
-                  </Text>
-                </Pressable>
-              </SectionCard>
-            </DismissKeyboardContainer>
-          </ScrollView>
+                )}
+              </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
     );
   }
 
-  // STEP 3 (New User): Course Selection
-  if (step === 'courses') {
+  // =========================================================================
+  // SCREEN 2: MASCOT SPEECH-BUBBLE INTRO ("Hi there!" -> "Just 3 quick...")
+  // =========================================================================
+  if (step === 'intro') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View
+          style={[
+            styles.screenWrap,
+            isDesktopWeb && styles.desktopCenterWrap,
+          ]}
+        >
+          <View style={styles.topNavBarCompact}>
+            <Pressable
+              style={[styles.backIconBtn, webPointerStyle]}
+              onPress={() => setStep('welcome')}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Welcome"
+            >
+              <Ionicons name="arrow-back" size={22} color="#5A1120" />
+            </Pressable>
+          </View>
+
+          <View style={styles.introCenter}>
+            <View style={styles.speechBubbleWrap}>
+              <View style={styles.speechBubble}>
+                {introSpeech.phaseIndex === 1 ? (
+                  <Text style={styles.speechGreetingBadge}>Hi there!</Text>
+                ) : null}
+                <Text style={styles.speechBubbleText}>
+                  {introSpeech.text}
+                  {!introSpeech.isComplete ? (
+                    <Text style={styles.typeCursor}>|</Text>
+                  ) : null}
+                </Text>
+              </View>
+              <View style={styles.speechTailDown} />
+            </View>
+
+            <View style={styles.introMascotCircle}>
+              <Animated.Image
+                source={MASCOT_IMAGE}
+                resizeMode="contain"
+                style={[
+                  styles.heroMascot,
+                  {
+                    transform: [
+                      { translateY: mascotFloatAnim },
+                      { scale: mascotPopAnim },
+                    ],
+                  },
+                ]}
+              />
+            </View>
+          </View>
+
+          <View style={styles.welcomeFooter}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.primaryMaroonBtn,
+                webPointerStyle,
+                pressed && styles.btnPressed,
+              ]}
+              onPress={() => setStep('major')}
+              accessibilityRole="button"
+              accessibilityLabel="Continue"
+            >
+              <Text style={styles.primaryMaroonBtnText}>CONTINUE</Text>
+            </Pressable>
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // =========================================================================
+  // SCREENS 3A–3C: STEP-BY-STEP PROGRESS ONBOARDING (01/03, 02/03, 03/03)
+  // =========================================================================
+  if (step === 'major' || step === 'courses' || step === 'interests') {
+    const stepCounterLabel =
+      step === 'major' ? '01/03' : step === 'courses' ? '02/03' : '03/03';
+
+    const canContinue =
+      step === 'major'
+        ? selectedMajor.trim().length > 0
+        : step === 'courses'
+        ? selectedCourses.length > 0
+        : selectedInterests.length > 0;
+
+    const handleStepBack = () => {
+      if (step === 'major') {
+        setStep('intro');
+      } else if (step === 'courses') {
+        setStep('major');
+      } else {
+        setStep('courses');
+      }
+    };
+
+    const handleStepContinue = () => {
+      if (!canContinue) return;
+      if (step === 'major') {
+        setStep('courses');
+      } else if (step === 'courses') {
+        setStep('interests');
+      } else {
+        setUsernameError('');
+        setStep('ready');
+      }
+    };
+
+    const progressWidthInterpolated = progressAnim.interpolate({
+      inputRange: [0, 1],
+      outputRange: ['0%', '100%'],
+    });
+
     return (
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
+          {/* Top Progress Bar Row */}
+          <View
+            style={[
+              styles.progressHeader,
+              isDesktopWeb && styles.desktopCenterWrap,
+            ]}
+          >
+            <Pressable
+              style={[styles.backIconBtn, webPointerStyle]}
+              onPress={handleStepBack}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="arrow-back" size={22} color="#5A1120" />
+            </Pressable>
+
+            <View style={styles.progressTrack}>
+              <Animated.View
+                style={[
+                  styles.progressFill,
+                  { width: progressWidthInterpolated },
+                ]}
+              />
+            </View>
+
+            <Text style={styles.stepCounterText}>{stepCounterLabel}</Text>
+          </View>
+
           <ScrollView
-            contentContainerStyle={styles.scrollContent}
+            style={styles.flex}
+            contentContainerStyle={styles.stepScrollContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
             <DismissKeyboardContainer
               style={[
-                styles.stepInner,
+                styles.stepInnerWrap,
                 isDesktopWeb && styles.desktopCenterWrap,
               ]}
             >
-              <Pressable
-                style={styles.backLink}
-                onPress={() => setStep('major')}
-              >
-                <Text style={styles.backLinkText}>← Back to Major</Text>
-              </Pressable>
+              {/* Small Mascot Top-Left + Rounded Speech Bubble Prompt */}
+              <View style={styles.mascotPromptRow}>
+                <Animated.View
+                  style={[
+                    styles.smallMascotWrap,
+                    { transform: [{ scale: mascotPopAnim }] },
+                  ]}
+                >
+                  <Image
+                    source={MASCOT_IMAGE}
+                    resizeMode="contain"
+                    style={styles.smallMascot}
+                  />
+                </Animated.View>
 
-              <View style={styles.brandHeader}>
-                <Text style={styles.stepPill}>STEP 2 OF 3</Text>
-                <Text style={styles.pageTitle}>Choose Your Courses</Text>
-                <Text style={styles.pageSubtitle}>
-                  Tap the courses you are studying for {selectedMajor}
-                </Text>
+                <View style={styles.inlineBubbleWrap}>
+                  <View style={styles.speechTailLeft} />
+                  <View style={styles.inlineSpeechBubble}>
+                    <Text style={styles.inlineSpeechText}>
+                      {stepSpeech.text}
+                      {!stepSpeech.isComplete ? (
+                        <Text style={styles.typeCursor}>|</Text>
+                      ) : null}
+                    </Text>
+                  </View>
+                </View>
               </View>
 
-              <SectionCard style={styles.card}>
-                <View style={styles.sectionHeaderRow}>
-                  <Text style={styles.sectionEyebrow}>COURSE SELECTION</Text>
-                  <Text style={styles.selectionCountText}>
-                    {selectedCourses.length} selected
-                  </Text>
-                </View>
-                <Text style={styles.helperText}>
-                  Select at least 1 course below to create your live Course
-                  study rooms:
-                </Text>
-
-                <View style={styles.courseButtonsGrid}>
-                  {availableCourses.map((course) => {
-                    const selected = selectedCourses.includes(course);
+              {/* STEP 01/03: MAJOR */}
+              {step === 'major' ? (
+                <View style={styles.optionsList}>
+                  {MAJOR_OPTIONS.map((major) => {
+                    const selected = selectedMajor === major;
+                    const iconName =
+                      MAJOR_ICONS[major] ?? 'school-outline';
                     return (
                       <Pressable
-                        key={course}
+                        key={major}
                         style={({ pressed }) => [
-                          styles.courseButton,
-                          selected && styles.courseButtonSelected,
-                          pressed && styles.courseButtonPressed,
+                          styles.optionCard,
+                          selected && styles.optionCardSelected,
+                          webPointerStyle,
+                          pressed && styles.optionCardPressed,
                         ]}
-                        onPress={() => toggleCourse(course)}
-                        accessibilityRole="button"
+                        onPress={() => setSelectedMajor(major)}
+                        accessibilityRole="radio"
                         accessibilityState={{ selected }}
-                        accessibilityLabel={
-                          selected
-                            ? `${course}, selected`
-                            : `${course}, not selected`
-                        }
+                        accessibilityLabel={major}
                       >
-                        <Text
+                        <View
                           style={[
-                            styles.courseButtonText,
-                            selected && styles.courseButtonTextSelected,
+                            styles.optionIconBox,
+                            selected && styles.optionIconBoxSelected,
                           ]}
                         >
-                          {course}
+                          <Ionicons
+                            name={iconName}
+                            size={20}
+                            color={selected ? '#FFFDF7' : '#5A1120'}
+                          />
+                        </View>
+                        <Text
+                          style={[
+                            styles.optionCardText,
+                            selected && styles.optionCardTextSelected,
+                          ]}
+                        >
+                          {major}
                         </Text>
+                        <View
+                          style={[
+                            styles.checkCircle,
+                            selected && styles.checkCircleSelected,
+                          ]}
+                        >
+                          {selected ? (
+                            <Ionicons
+                              name="checkmark"
+                              size={14}
+                              color="#FFFDF7"
+                            />
+                          ) : null}
+                        </View>
                       </Pressable>
                     );
                   })}
                 </View>
+              ) : null}
 
-                <View style={styles.customInputRow}>
-                  <TextInput
-                    style={[styles.input, styles.customInput]}
-                    value={customCourse}
-                    onChangeText={setCustomCourse}
-                    placeholder="Add another course..."
-                    placeholderTextColor={COLORS.textMuted}
-                    returnKeyType="done"
-                    onSubmitEditing={handleAddCustomCourse}
-                  />
-                  <Pressable
-                    style={styles.addChipBtn}
-                    onPress={handleAddCustomCourse}
-                  >
-                    <Text style={styles.addChipBtnText}>+ Add</Text>
-                  </Pressable>
+              {/* STEP 02/03: COURSES */}
+              {step === 'courses' ? (
+                <View style={styles.multiSection}>
+                  <View style={styles.multiMetaRow}>
+                    <Text style={styles.multiHintText}>
+                      Pick 1 or more courses for {selectedMajor || 'your major'}
+                    </Text>
+                    <View style={styles.countPill}>
+                      <Text style={styles.countPillText}>
+                        {selectedCourses.length} selected
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.multiCardsGrid}>
+                    {availableCourses.map((course) => {
+                      const selected = selectedCourses.includes(course);
+                      const iconName = getCourseIcon(course);
+                      return (
+                        <Pressable
+                          key={course}
+                          style={({ pressed }) => [
+                            styles.multiOptionCard,
+                            selected && styles.optionCardSelected,
+                            webPointerStyle,
+                            pressed && styles.optionCardPressed,
+                          ]}
+                          onPress={() => toggleCourse(course)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selected }}
+                          accessibilityLabel={course}
+                        >
+                          <View style={styles.multiCardTopRow}>
+                            <View
+                              style={[
+                                styles.optionIconBoxSmall,
+                                selected && styles.optionIconBoxSelected,
+                              ]}
+                            >
+                              <Ionicons
+                                name={iconName}
+                                size={17}
+                                color={selected ? '#FFFDF7' : '#5A1120'}
+                              />
+                            </View>
+                            <View
+                              style={[
+                                styles.checkCircleSmall,
+                                selected && styles.checkCircleSelected,
+                              ]}
+                            >
+                              {selected ? (
+                                <Ionicons
+                                  name="checkmark"
+                                  size={12}
+                                  color="#FFFDF7"
+                                />
+                              ) : null}
+                            </View>
+                          </View>
+                          <Text
+                            style={[
+                              styles.multiCardText,
+                              selected && styles.optionCardTextSelected,
+                            ]}
+                            numberOfLines={2}
+                          >
+                            {course}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.customInputRow}>
+                    <TextInput
+                      style={[styles.input, styles.customInput]}
+                      value={customCourse}
+                      onChangeText={setCustomCourse}
+                      placeholder="Add another course..."
+                      placeholderTextColor={COLORS.textMuted}
+                      returnKeyType="done"
+                      onSubmitEditing={handleAddCustomCourse}
+                    />
+                    <Pressable
+                      style={[styles.addBtn, webPointerStyle]}
+                      onPress={handleAddCustomCourse}
+                      accessibilityRole="button"
+                      accessibilityLabel="Add custom course"
+                    >
+                      <Text style={styles.addBtnText}>+ Add</Text>
+                    </Pressable>
+                  </View>
                 </View>
+              ) : null}
 
-                {courseError ? (
-                  <Text style={styles.errorText}>{courseError}</Text>
-                ) : null}
+              {/* STEP 03/03: INTERESTS */}
+              {step === 'interests' ? (
+                <View style={styles.multiSection}>
+                  <View style={styles.multiMetaRow}>
+                    <Text style={styles.multiHintText}>
+                      Pick 1 or more topics you enjoy
+                    </Text>
+                    <View style={styles.countPill}>
+                      <Text style={styles.countPillText}>
+                        {selectedInterests.length} selected
+                      </Text>
+                    </View>
+                  </View>
 
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.primaryButterBtn,
-                    pressed && styles.btnPressed,
-                  ]}
-                  onPress={handleContinueFromCourses}
-                >
-                  <Text style={styles.primaryButterBtnText}>
-                    Continue to Interests →
-                  </Text>
-                </Pressable>
-              </SectionCard>
+                  <View style={styles.multiCardsGrid}>
+                    {availableInterests.map((interest) => {
+                      const selected = selectedInterests.includes(interest);
+                      const iconName =
+                        INTEREST_ICONS[interest] ?? 'sparkles-outline';
+                      return (
+                        <Pressable
+                          key={interest}
+                          style={({ pressed }) => [
+                            styles.multiOptionCard,
+                            selected && styles.optionCardSelected,
+                            webPointerStyle,
+                            pressed && styles.optionCardPressed,
+                          ]}
+                          onPress={() => toggleInterest(interest)}
+                          accessibilityRole="checkbox"
+                          accessibilityState={{ checked: selected }}
+                          accessibilityLabel={interest}
+                        >
+                          <View style={styles.multiCardTopRow}>
+                            <View
+                              style={[
+                                styles.optionIconBoxSmall,
+                                selected && styles.optionIconBoxSelected,
+                              ]}
+                            >
+                              <Ionicons
+                                name={iconName}
+                                size={17}
+                                color={selected ? '#FFFDF7' : '#5A1120'}
+                              />
+                            </View>
+                            <View
+                              style={[
+                                styles.checkCircleSmall,
+                                selected && styles.checkCircleSelected,
+                              ]}
+                            >
+                              {selected ? (
+                                <Ionicons
+                                  name="checkmark"
+                                  size={12}
+                                  color="#FFFDF7"
+                                />
+                              ) : null}
+                            </View>
+                          </View>
+                          <Text
+                            style={[
+                              styles.multiCardText,
+                              selected && styles.optionCardTextSelected,
+                            ]}
+                            numberOfLines={2}
+                          >
+                            {interest}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.customInputRow}>
+                    <TextInput
+                      style={[styles.input, styles.customInput]}
+                      value={customInterest}
+                      onChangeText={setCustomInterest}
+                      placeholder="Add a custom interest..."
+                      placeholderTextColor={COLORS.textMuted}
+                      returnKeyType="done"
+                      onSubmitEditing={handleAddCustomInterest}
+                    />
+                    <Pressable
+                      style={[styles.addBtn, webPointerStyle]}
+                      onPress={handleAddCustomInterest}
+                      accessibilityRole="button"
+                      accessibilityLabel="Add custom interest"
+                    >
+                      <Text style={styles.addBtnText}>+ Add</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
             </DismissKeyboardContainer>
           </ScrollView>
+
+          {/* Bottom Sticky CONTINUE Button */}
+          <View style={styles.stickyFooterOuter}>
+            <View
+              style={[
+                styles.stickyFooterInner,
+                isDesktopWeb && styles.desktopCenterWrap,
+              ]}
+            >
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryMaroonBtn,
+                  !canContinue && styles.primaryMaroonBtnDisabled,
+                  webPointerStyle,
+                  pressed && canContinue && styles.btnPressed,
+                ]}
+                onPress={handleStepContinue}
+                disabled={!canContinue}
+                accessibilityRole="button"
+                accessibilityLabel="Continue"
+                accessibilityState={{ disabled: !canContinue }}
+              >
+                <Text
+                  style={[
+                    styles.primaryMaroonBtnText,
+                    !canContinue && styles.primaryMaroonBtnTextDisabled,
+                  ]}
+                >
+                  CONTINUE
+                </Text>
+              </Pressable>
+            </View>
+          </View>
         </KeyboardAvoidingView>
       </SafeAreaView>
     );
   }
 
-  // STEP 4 (New User): Interest Selection
+  // =========================================================================
+  // SCREEN 4: FINAL READY SCREEN ("Finally, you're here!" + "LET'S GO")
+  // =========================================================================
+  const canLaunch = username.trim().length > 0 && !isSubmitting;
+
   return (
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
+        <View
+          style={[
+            styles.topNavBar,
+            isDesktopWeb && styles.desktopCenterWrap,
+          ]}
+        >
+          <Pressable
+            style={[styles.backIconBtn, webPointerStyle]}
+            onPress={() => setStep('interests')}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Back to Interests"
+          >
+            <Ionicons name="arrow-back" size={22} color="#5A1120" />
+          </Pressable>
+          <Text style={styles.topNavTitle}>All Set</Text>
+          <View style={styles.topNavSpacer} />
+        </View>
+
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          contentContainerStyle={styles.centerScrollContent}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <DismissKeyboardContainer style={styles.stepInner}>
-            <Pressable
-              style={styles.backLink}
-              onPress={() => setStep('courses')}
-            >
-              <Text style={styles.backLinkText}>← Back to Courses</Text>
-            </Pressable>
-
-            <View style={styles.brandHeader}>
-              <Text style={styles.stepPill}>STEP 3 OF 3</Text>
-              <Text style={styles.pageTitle}>Choose Your Interests</Text>
-              <Text style={styles.pageSubtitle}>
-                Pick the topics and interest groups you want to explore
-              </Text>
-            </View>
-
-            <SectionCard style={styles.card}>
-              <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionEyebrow}>INTERESTS</Text>
-                <Text style={styles.selectionCountText}>
-                  {selectedInterests.length} selected
+          <DismissKeyboardContainer
+            style={[
+              styles.speechCenterBlock,
+              isDesktopWeb && styles.desktopCenterWrap,
+            ]}
+          >
+            <View style={styles.speechBubbleWrap}>
+              <View style={styles.speechBubble}>
+                <Text style={styles.speechBubbleText}>
+                  {readySpeech.text}
+                  {!readySpeech.isComplete ? (
+                    <Text style={styles.typeCursor}>|</Text>
+                  ) : null}
                 </Text>
               </View>
-              <Text style={styles.helperText}>
-                Select at least 1 interest below or add your own:
-              </Text>
+              <View style={styles.speechTailDown} />
+            </View>
 
-              <View style={styles.chipsWrap}>
-                {availableInterests.map((interest) => {
-                  const active = selectedInterests.includes(interest);
-                  return (
-                    <Pressable
-                      key={interest}
-                      style={[
-                        styles.selectChip,
-                        active && styles.selectChipActive,
-                      ]}
-                      onPress={() => toggleInterest(interest)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                    >
-                      <Text
-                        style={[
-                          styles.selectChipText,
-                          active && styles.selectChipTextActive,
-                        ]}
-                      >
-                        {active ? `✓ ${interest}` : interest}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <View style={styles.customInputRow}>
-                <TextInput
-                  style={[styles.input, styles.customInput]}
-                  value={customInterest}
-                  onChangeText={setCustomInterest}
-                  placeholder="Add a custom interest..."
-                  placeholderTextColor={COLORS.textMuted}
-                  returnKeyType="done"
-                  onSubmitEditing={handleAddCustomInterest}
-                />
-                <Pressable
-                  style={styles.addChipBtn}
-                  onPress={handleAddCustomInterest}
-                >
-                  <Text style={styles.addChipBtnText}>+ Add</Text>
-                </Pressable>
-              </View>
-
-              {interestError ? (
-                <Text style={styles.errorText}>{interestError}</Text>
-              ) : null}
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.primaryButterBtn,
-                  isSubmitting && styles.btnDisabled,
-                  pressed && !isSubmitting && styles.btnPressed,
+            <View style={styles.readyMascotCircle}>
+              <Animated.Image
+                source={MASCOT_IMAGE}
+                resizeMode="contain"
+                style={[
+                  styles.mediumMascot,
+                  {
+                    transform: [
+                      { translateY: mascotFloatAnim },
+                      { scale: mascotPopAnim },
+                    ],
+                  },
                 ]}
-                onPress={() => void handleFinishNewUserSetup()}
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? (
-                  <View style={styles.btnLoadingRow}>
-                    <ActivityIndicator size="small" color={COLORS.maroon} />
-                    <Text style={styles.primaryButterBtnText}>
-                      Reserving username...
-                    </Text>
-                  </View>
-                ) : (
-                  <Text style={styles.primaryButterBtnText}>
-                    Enter Study Rooms →
-                  </Text>
-                )}
-              </Pressable>
-            </SectionCard>
+              />
+            </View>
+
+            {/* Compact Summary Chips */}
+            <View style={styles.summaryPillRow}>
+              <View style={styles.summaryPill}>
+                <Ionicons name="school-outline" size={13} color="#5A1120" />
+                <Text style={styles.summaryPillText} numberOfLines={1}>
+                  {selectedMajor || MAJOR_OPTIONS[0]}
+                </Text>
+              </View>
+              <View style={styles.summaryPill}>
+                <Ionicons name="book-outline" size={13} color="#5A1120" />
+                <Text style={styles.summaryPillText}>
+                  {selectedCourses.length}{' '}
+                  {selectedCourses.length === 1 ? 'course' : 'courses'}
+                </Text>
+              </View>
+              <View style={styles.summaryPill}>
+                <Ionicons name="sparkles-outline" size={13} color="#5A1120" />
+                <Text style={styles.summaryPillText}>
+                  {selectedInterests.length}{' '}
+                  {selectedInterests.length === 1 ? 'interest' : 'interests'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Unique Username Input before entering Study Rooms */}
+            <View style={styles.usernameCard}>
+              <Text style={styles.fieldLabel}>CHOOSE YOUR USERNAME</Text>
+              <TextInput
+                style={[
+                  styles.input,
+                  usernameError ? styles.inputError : null,
+                ]}
+                value={username}
+                onChangeText={(text) => {
+                  setUsername(text);
+                  if (usernameError) setUsernameError('');
+                }}
+                placeholder="Enter a unique username"
+                placeholderTextColor={COLORS.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!isSubmitting}
+                returnKeyType="done"
+                onSubmitEditing={() => void handleFinishReadySetup()}
+                accessibilityLabel="Choose your unique username"
+              />
+              {usernameError ? (
+                <Text style={styles.errorText}>{usernameError}</Text>
+              ) : (
+                <Text style={styles.usernameHintText}>
+                  Your username saves your study rooms, points, and progress.
+                </Text>
+              )}
+            </View>
           </DismissKeyboardContainer>
         </ScrollView>
+
+        <View style={styles.stickyFooterOuter}>
+          <View
+            style={[
+              styles.stickyFooterInner,
+              isDesktopWeb && styles.desktopCenterWrap,
+            ]}
+          >
+            <Pressable
+              style={({ pressed }) => [
+                styles.primaryMaroonBtn,
+                !canLaunch && styles.primaryMaroonBtnDisabled,
+                webPointerStyle,
+                pressed && canLaunch && styles.btnPressed,
+              ]}
+              onPress={() => void handleFinishReadySetup()}
+              disabled={!canLaunch}
+              accessibilityRole="button"
+              accessibilityLabel="Let's go"
+            >
+              {isSubmitting ? (
+                <View style={styles.btnLoadingRow}>
+                  <ActivityIndicator size="small" color="#FFFDF7" />
+                  <Text style={styles.primaryMaroonBtnText}>
+                    SETTING UP ROOMS...
+                  </Text>
+                </View>
+              ) : (
+                <Text
+                  style={[
+                    styles.primaryMaroonBtnText,
+                    !canLaunch && styles.primaryMaroonBtnTextDisabled,
+                  ]}
+                >
+                  LET&apos;S GO
+                </Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -883,142 +1455,124 @@ const styles = StyleSheet.create({
   },
   safeArea: {
     flex: 1,
-    backgroundColor: COLORS.cream,
+    backgroundColor: '#FFFDF7',
   },
-  welcomeScrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 24,
+  screenWrap: {
+    flex: 1,
+    width: '100%',
+    paddingHorizontal: 22,
+    paddingTop: 12,
     paddingBottom: 24,
-  },
-  welcomeInner: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    gap: 20,
-  },
-  stepInner: {
-    flexGrow: 1,
-    gap: 14,
+    justifyContent: 'space-between',
   },
   desktopCenterWrap: {
     width: '100%',
     maxWidth: ONBOARDING_MAX_WIDTH,
     alignSelf: 'center',
   },
-  heroHeader: {
+  // Welcome Screen
+  welcomeCenter: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 12,
+    paddingBottom: 16,
   },
-  splashBadge: {
-    backgroundColor: COLORS.babyPink,
-    borderWidth: 1,
-    borderColor: COLORS.babyPinkBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 999,
+  welcomeMascotCircle: {
+    width: 176,
+    height: 176,
+    borderRadius: 88,
+    backgroundColor: 'rgba(246, 201, 211, 0.28)',
+    borderWidth: 2,
+    borderColor: '#F6C9D3',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
   },
-  splashBadgeText: {
-    fontSize: 10.5,
+  heroMascot: {
+    width: 142,
+    height: 142,
+    backgroundColor: 'transparent',
+  },
+  welcomeWordmark: {
+    fontSize: 44,
     fontFamily: FONTS.extraBold,
-    letterSpacing: 1.4,
-    color: COLORS.maroon,
+    letterSpacing: -1.1,
+    color: '#5A1120',
   },
-  splashWordmark: {
-    fontSize: 48,
-    fontFamily: FONTS.extraBold,
-    letterSpacing: -1.2,
-    color: COLORS.maroon,
+  taglineSlot: {
+    minHeight: 46,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 12,
   },
-  splashTagline: {
-    fontSize: 13.5,
+  welcomeTagline: {
+    fontSize: 15,
     fontFamily: FONTS.semiBold,
     color: COLORS.textMuted,
     textAlign: 'center',
-    maxWidth: 290,
-    lineHeight: 20,
+    lineHeight: 22,
+    maxWidth: 310,
   },
-  scrollContent: {
-    flexGrow: 1,
+  typeCursor: {
+    color: '#5A1120',
+    fontFamily: FONTS.extraBold,
+  },
+  welcomeFooter: {
+    width: '100%',
+    gap: 12,
+    paddingTop: 8,
+  },
+  primaryMaroonBtn: {
+    width: '100%',
+    minHeight: 52,
+    backgroundColor: '#5A1120',
+    borderRadius: 16,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 18,
-    paddingBottom: 24,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 3,
   },
-  backLink: {
-    alignSelf: 'flex-start',
-    paddingVertical: 4,
+  primaryMaroonBtnDisabled: {
+    backgroundColor: '#E8DCE0',
+    shadowOpacity: 0,
+    elevation: 0,
   },
-  backLinkText: {
+  primaryMaroonBtnText: {
+    fontSize: 14.5,
+    fontFamily: FONTS.extraBold,
+    letterSpacing: 1.1,
+    color: '#FFFDF7',
+  },
+  primaryMaroonBtnTextDisabled: {
+    color: '#9E858C',
+  },
+  secondaryOutlineBtn: {
+    width: '100%',
+    minHeight: 52,
+    backgroundColor: '#FFFDF7',
+    borderWidth: 2,
+    borderColor: '#5A1120',
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+  },
+  secondaryOutlineBtnText: {
     fontSize: 13.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
-  },
-  brandHeader: {
-    alignItems: 'center',
-    gap: 5,
-    marginBottom: 4,
-  },
-  stepPill: {
-    fontSize: 10.5,
     fontFamily: FONTS.extraBold,
-    letterSpacing: 1,
-    color: COLORS.butterYellow,
-    backgroundColor: COLORS.maroon,
-    borderWidth: 1,
-    borderColor: COLORS.maroon,
-    paddingHorizontal: 12,
-    paddingVertical: 3.5,
-    borderRadius: 999,
-    overflow: 'hidden',
+    letterSpacing: 0.8,
+    color: '#5A1120',
   },
-  pageTitle: {
-    fontSize: 24,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
-    textAlign: 'center',
-  },
-  pageSubtitle: {
-    fontSize: 13,
-    fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
-    textAlign: 'center',
-    lineHeight: 19,
-    maxWidth: 320,
-  },
-  card: {
-    gap: 11,
-  },
-  modeSwitchRow: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.babyPinkSoft,
-    borderWidth: 1,
-    borderColor: COLORS.babyPinkBorder,
-    borderRadius: 12,
-    padding: 3,
-    gap: 4,
-    marginBottom: 2,
-  },
-  modeTabBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 10,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modeTabBtnActive: {
-    backgroundColor: COLORS.maroon,
-  },
-  modeTabText: {
-    fontSize: 12.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
-  },
-  modeTabTextActive: {
-    color: COLORS.butterYellow,
-    fontFamily: FONTS.extraBold,
+  btnPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.985 }],
   },
   btnLoadingRow: {
     flexDirection: 'row',
@@ -1026,52 +1580,189 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
-  btnDisabled: {
-    opacity: 0.72,
-  },
-  cardTitle: {
-    fontSize: 19,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
-  },
-  sectionHeaderRow: {
+  // Top Nav Bar (Sign In / Ready / Intro)
+  topNavBar: {
+    width: '100%',
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 6,
+  },
+  topNavBarCompact: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingBottom: 4,
+  },
+  backIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: 'rgba(246, 201, 211, 0.35)',
+    borderWidth: 1,
+    borderColor: '#F6C9D3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topNavTitle: {
+    fontSize: 16,
+    fontFamily: FONTS.extraBold,
+    color: '#5A1120',
+  },
+  topNavSpacer: {
+    width: 40,
+  },
+  // Speech Bubble + Centered Mascot (Intro / Sign In / Ready)
+  introCenter: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 18,
+    paddingHorizontal: 8,
+  },
+  centerScrollContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 22,
+    paddingTop: 12,
+    paddingBottom: 24,
+  },
+  speechCenterBlock: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+  },
+  speechBubbleWrap: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+  },
+  speechBubble: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#F6C9D3',
+    borderRadius: 22,
+    paddingHorizontal: 20,
+    paddingVertical: 16,
+    alignItems: 'center',
+    gap: 4,
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.07,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  speechGreetingBadge: {
+    fontSize: 12,
+    fontFamily: FONTS.extraBold,
+    color: '#5A1120',
+    backgroundColor: '#F6C9D3',
+    paddingHorizontal: 10,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+    marginBottom: 4,
+  },
+  speechBubbleText: {
+    fontSize: 16,
+    fontFamily: FONTS.bold,
+    color: '#5A1120',
+    textAlign: 'center',
+    lineHeight: 23,
+    minHeight: 24,
+  },
+  speechTailDown: {
+    width: 14,
+    height: 14,
+    backgroundColor: '#FFFFFF',
+    borderRightWidth: 2,
+    borderBottomWidth: 2,
+    borderColor: '#F6C9D3',
+    transform: [{ rotate: '45deg' }],
+    marginTop: -8,
+  },
+  introMascotCircle: {
+    width: 172,
+    height: 172,
+    borderRadius: 86,
+    backgroundColor: 'rgba(246, 201, 211, 0.25)',
+    borderWidth: 2,
+    borderColor: '#F6C9D3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  readyMascotCircle: {
+    width: 146,
+    height: 146,
+    borderRadius: 73,
+    backgroundColor: 'rgba(246, 201, 211, 0.28)',
+    borderWidth: 2,
+    borderColor: '#F6C9D3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  mediumMascot: {
+    width: 122,
+    height: 122,
+    backgroundColor: 'transparent',
+  },
+  summaryPillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 8,
+    width: '100%',
   },
-  sectionEyebrow: {
-    fontSize: 11,
-    fontFamily: FONTS.extraBold,
-    letterSpacing: 0.9,
-    color: COLORS.sage,
+  summaryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#F6C9D3',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    maxWidth: '100%',
   },
-  selectionCountText: {
+  summaryPillText: {
     fontSize: 11.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
+    fontFamily: FONTS.bold,
+    color: '#5A1120',
+    flexShrink: 1,
   },
-  helperText: {
-    fontSize: 12.5,
-    fontFamily: FONTS.regular,
-    color: COLORS.textMuted,
-    lineHeight: 18,
+  usernameCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#F6C9D3',
+    borderRadius: 18,
+    padding: 16,
+    gap: 8,
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
   },
   fieldLabel: {
-    fontSize: 12,
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
+    fontSize: 11,
+    fontFamily: FONTS.extraBold,
+    letterSpacing: 1,
+    color: '#5A1120',
   },
   input: {
-    backgroundColor: COLORS.surfaceSoft,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    fontFamily: FONTS.regular,
-    color: COLORS.textPrimary,
+    backgroundColor: '#FFFDF7',
+    borderWidth: 1.5,
+    borderColor: '#E8CDD4',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    fontSize: 14.5,
+    fontFamily: FONTS.medium,
+    color: '#5A1120',
   },
   inputError: {
     borderColor: COLORS.danger,
@@ -1082,125 +1773,282 @@ const styles = StyleSheet.create({
     color: COLORS.danger,
     lineHeight: 17,
   },
-  pickerContainer: {
-    backgroundColor: COLORS.cream,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
+  usernameHintText: {
+    fontSize: 11.5,
+    fontFamily: FONTS.regular,
+    color: COLORS.textMuted,
+    lineHeight: 16,
+  },
+  // Step-by-Step Progress Bar (01/03, 02/03, 03/03)
+  progressHeader: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 10,
+  },
+  progressTrack: {
+    flex: 1,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: 'rgba(246, 201, 211, 0.5)',
     overflow: 'hidden',
   },
-  picker: {
-    color: COLORS.maroon,
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: '#5A1120',
   },
-  selectedPreviewPill: {
-    backgroundColor: COLORS.babyPink,
-    borderWidth: 1,
-    borderColor: COLORS.babyPinkBorder,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  stepCounterText: {
+    fontSize: 13,
+    fontFamily: FONTS.extraBold,
+    color: '#5A1120',
+    fontVariant: ['tabular-nums'],
+    minWidth: 42,
+    textAlign: 'right',
   },
-  selectedPreviewText: {
-    fontSize: 12.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
-  },
-  courseButtonsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-    paddingVertical: 2,
-  },
-  courseButton: {
-    minWidth: '47%',
+  stepScrollContent: {
     flexGrow: 1,
-    paddingVertical: 13,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    backgroundColor: COLORS.babyPinkSoft,
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 24,
+  },
+  stepInnerWrap: {
+    width: '100%',
+    gap: 16,
+  },
+  mascotPromptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginBottom: 2,
+  },
+  smallMascotWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: 'rgba(246, 201, 211, 0.3)',
     borderWidth: 1.5,
-    borderColor: COLORS.babyPinkBorder,
+    borderColor: '#F6C9D3',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  smallMascot: {
+    width: 56,
+    height: 56,
+    backgroundColor: 'transparent',
+  },
+  inlineBubbleWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  speechTailLeft: {
+    width: 11,
+    height: 11,
+    backgroundColor: '#FFFFFF',
+    borderLeftWidth: 1.8,
+    borderBottomWidth: 1.8,
+    borderColor: '#F6C9D3',
+    transform: [{ rotate: '45deg' }],
+    marginRight: -6,
+    zIndex: 1,
+  },
+  inlineSpeechBubble: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.8,
+    borderColor: '#F6C9D3',
+    borderRadius: 18,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  inlineSpeechText: {
+    fontSize: 15.5,
+    fontFamily: FONTS.extraBold,
+    color: '#5A1120',
+    lineHeight: 21,
+  },
+  // Major Single-Select Cards
+  optionsList: {
+    gap: 10,
+  },
+  optionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#ECD7DD',
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.03,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  optionCardSelected: {
+    backgroundColor: '#FDEFF3',
+    borderWidth: 2,
+    borderColor: '#5A1120',
+  },
+  optionCardPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.99 }],
+  },
+  optionIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#F6C9D3',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  courseButtonSelected: {
-    backgroundColor: COLORS.maroon,
-    borderColor: COLORS.maroon,
+  optionIconBoxSmall: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#F6C9D3',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  courseButtonPressed: {
-    opacity: 0.9,
-    transform: [{ scale: 0.98 }],
+  optionIconBoxSelected: {
+    backgroundColor: '#5A1120',
   },
-  courseButtonText: {
-    fontSize: 13.5,
+  optionCardText: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: FONTS.bold,
+    color: '#5A1120',
+  },
+  optionCardTextSelected: {
     fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
-    textAlign: 'center',
+    color: '#5A1120',
   },
-  courseButtonTextSelected: {
-    color: COLORS.butterYellow,
+  checkCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 1.8,
+    borderColor: '#DEC4CC',
+    backgroundColor: '#FFFDF7',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  chipsWrap: {
+  checkCircleSmall: {
+    width: 21,
+    height: 21,
+    borderRadius: 11,
+    borderWidth: 1.6,
+    borderColor: '#DEC4CC',
+    backgroundColor: '#FFFDF7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkCircleSelected: {
+    backgroundColor: '#5A1120',
+    borderColor: '#5A1120',
+  },
+  // Courses & Interests Multi-Select Grid
+  multiSection: {
+    gap: 12,
+  },
+  multiMetaRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 8,
   },
-  selectChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: COLORS.babyPinkSoft,
-    borderWidth: 1,
-    borderColor: COLORS.babyPinkBorder,
-  },
-  selectChipActive: {
-    backgroundColor: COLORS.butterYellow,
-    borderColor: COLORS.butterYellowBorder,
-  },
-  selectChipText: {
+  multiHintText: {
+    flex: 1,
     fontSize: 12.5,
-    fontFamily: FONTS.bold,
-    color: COLORS.maroon,
+    fontFamily: FONTS.medium,
+    color: COLORS.textMuted,
   },
-  selectChipTextActive: {
-    color: COLORS.maroon,
+  countPill: {
+    backgroundColor: '#F6C9D3',
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
+    borderRadius: 999,
+  },
+  countPillText: {
+    fontSize: 11,
+    fontFamily: FONTS.extraBold,
+    color: '#5A1120',
+  },
+  multiCardsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  multiOptionCard: {
+    width: '48%',
+    flexGrow: 1,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#ECD7DD',
+    borderRadius: 16,
+    padding: 12,
+    gap: 10,
+    shadowColor: '#5A1120',
+    shadowOpacity: 0.03,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  multiCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  multiCardText: {
+    fontSize: 13.5,
+    fontFamily: FONTS.bold,
+    color: '#5A1120',
+    lineHeight: 18,
   },
   customInputRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 2,
+    marginTop: 4,
   },
   customInput: {
     flex: 1,
   },
-  addChipBtn: {
-    backgroundColor: COLORS.maroon,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  addChipBtnText: {
-    fontSize: 12.5,
-    fontFamily: FONTS.extraBold,
-    color: COLORS.surface,
-  },
-  primaryButterBtn: {
-    backgroundColor: COLORS.butterYellow,
-    borderWidth: 1,
-    borderColor: COLORS.butterYellowBorder,
+  addBtn: {
+    backgroundColor: '#5A1120',
+    paddingHorizontal: 15,
+    paddingVertical: 12,
     borderRadius: 12,
-    paddingVertical: 13,
     alignItems: 'center',
-    marginTop: 4,
+    justifyContent: 'center',
   },
-  primaryButterBtnText: {
-    fontSize: 14,
+  addBtnText: {
+    fontSize: 13,
     fontFamily: FONTS.extraBold,
-    color: COLORS.maroon,
+    color: '#FFFDF7',
   },
-  btnPressed: {
-    opacity: 0.9,
-    transform: [{ scale: 0.985 }],
+  // Sticky Bottom Footer
+  stickyFooterOuter: {
+    backgroundColor: '#FFFDF7',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(246, 201, 211, 0.65)',
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 16,
+  },
+  stickyFooterInner: {
+    width: '100%',
   },
 });

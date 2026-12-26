@@ -1,81 +1,119 @@
 # Studyble
 
-**Studyble** is a React Native (Expo) mobile co-working and peer-study application designed with a warm light aesthetic (`#F6F2EA` cream, `#FFFDF9` soft surface, `#1E293B` deep slate, `#2A6F68` sage, and `#E06D53` coral). Students can join category-based live study rooms, sit in a responsive co-working grid, collaborate via upvoted questions and verified archives, request 1-on-1 peer help, unlock specialist badges, take quick memory breaks, tune ambient channels, and share a Study Receipt.
+**Studyble** is a peer-study and live co-working mobile and web application built with React Native and Expo. Students can join personalized live study rooms across devices, focus together with shared timers and ambient audio, stream optional `Face` or `Desk View` video, collaborate through real-time live Q&A with community voting, and track their progress with specialist badges and shareable Study Receipts.
 
-## Tech Stack
+- **Live Web / PWA:** [https://studyble.expo.app](https://studyble.expo.app)
 
-- **Framework**: React Native + Expo SDK 58 + TypeScript (`strict: true`)
-- **Navigation**: `@react-navigation/native`, `@react-navigation/bottom-tabs`, `@react-navigation/native-stack`
-- **Local Persistence**: `@react-native-async-storage/async-storage`
+## Brand Visual Identity
+
+Studyble pairs a calm, warm co-working aesthetic with a playful custom brand mascot — a friendly pink alarm clock wearing glasses while reading an open yellow book:
+
+- **Rich Maroon:** `#5A1120` (primary brand identity, app icon base, General & Major cards, navigation chrome)
+- **Soft Blush Pink:** `#F6C9D3` (Courses cards, mascot body, soft secondary surfaces)
+- **Butter Yellow:** `#F5DF7A` (Interests cards, primary action highlights, mascot bells & book)
+- **Warm Cream:** `#FFFDF7` (clean main screen canvas)
+- **Typography:** Poppins (`@expo-google-fonts/poppins`)
 
 ## Key Features
 
-- **Study Rooms & Category Filtering (`RoomsScreen`)**:
-  - Filter active live study tables by `All`, `General`, `Major`, `Course`, and `Interest`.
-  - Tap **Join Live** / **Enter Live →** to join and open `LiveRoomScreen`.
-- **Live Study Room (`LiveRoomScreen`)**:
-  - **Responsive Co-Working Grid (`StudyParticipantCard`)**: Adapts cleanly between 4 columns on wider layouts and 2 columns on compact mobile screens, displaying study mode (`avatar` / `desk` / `face`), student name, level badge, specialist badge (`Pro at Statistics`, `Pro at Math`), 1-line study goal, and **Ask 1-on-1** for peers with private chat enabled. Weekly top contributors are prioritized near the top slots.
-  - **Quiet / Empty Room Companion Mode**: Toggle **Quiet / Empty Room Demo** to simulate 0 active peers and summon 5 friendly study companion bots, with an option to sit in the room alongside them.
-  - **Session Focus Timer**: Start/Pause countdown plus **Complete (+5)** session button that records `completedSessions`, `completedFocusMinutes`, and `+5` points.
-  - **Public Chat & Questions + Verified Archive**: Send questions or chat messages with empty-input validation, upvote posts, sort top-voted questions first, and preserve posts reaching `3+` votes in **Verified Archive**.
-- **Co-Working Extras (`StudyReceiptModal`, `BreakGameModal`, `AmbientMixerBar`)**:
-  - **Study Receipt Modal**: Thermal-paper style summary card showing student name, major/jurusan, completed focus minutes, current study goal, role & level, total points, and earned `"Pro At"` badges, with a **Share Receipt** button using the React Native `Share` API.
-  - **Take a Break Mini-Game**: 6-pair (12-card) study-themed memory match modal triggered from **Take a Break** without resetting your active room or running timer.
-  - **Ambient Sound Mixer**: Clean 4-channel control bar (`Rain`, `Keyboard`, `Paper`, `Cafe`) with ON/OFF toggles, draggable volume sliders (`0–100%`), quick presets, automatic `AsyncStorage` persistence, live Web Audio API procedural looping playback out of the box, procedural WAV fallback + pluggable `expo-audio`/`expo-av` native adapter, full unmount cleanup, and an `assets/sounds/README.md` setup guide for custom MP3 loops.
-- **Level Progression, “Pro At” Quiz & Private Chat Anti-Farming (`ProfileScreen`, `ProQuizModal`, `PrivateChatModal`)**:
-  - **Progression Formula**: Every `10` points = `+1` Level (`0–9 pts: Pelajar`, `10–100 pts: Helper`, `110+ pts: Pro Helper`).
-  - **“Pro At” Certification Mini-Quiz**: Score `>= 4/5` in Statistics or Math to unlock specialist badges displayed on your profile, participant card, and Study Receipt.
-  - **1-on-1 Private Chat & Anti-Farming**: Toggle Private Chat availability (`ON`/`OFF`) in Profile; completing a verified 1-on-1 help session grants `+3` points with a **24-hour anti-farming cooldown per peer** persisted in `AsyncStorage`.
-- **Peer Q&A (`QnAScreen`, `QuestionDetailScreen`) & Local Persistence (`storage.ts`)**:
-  - All rooms, participants, messages, votes, badges, cooldowns, ambient preferences, and profile stats persist locally via `AsyncStorage` with safe fallback normalizers and a **Reset Demo Data** action.
+- **Personalized Live Study Rooms:**
+  - Single unified room screen organized into **General**, **My Major**, **My Courses**, and **My Interests** based on the user's profile.
+  - Deterministic shared room IDs (`general`, `major-*`, `course-*`, `interest-*`) so peers sharing the same Major, Course, or Interest automatically meet in the same real-time room with unlimited participant capacity.
+  - Responsive layout that adapts cleanly between Mobile (full-width cards, 2-column live room grid) and Desktop/Tablet Web (centered `maxWidth` containers, 4-column live room grid).
+- **Real-Time Presence & Video:**
+  - **Firebase Realtime Database** powers live room presence (`onDisconnect` cleanup), real-time room chat/questions, unique username registration, and cross-device **Peer Q&A** synchronization.
+  - **LiveKit WebRTC** streams multi-peer live video (`Face` and `Desk View`) with privacy-first defaults (cameras always start off and require explicit confirmation before enabling).
+- **Live Public Chat & Community Voting:**
+  - Unified question and answer cards ordered newest-first inside every live room.
+  - Real-time atomic answer claim and single-answer locking, paired with a **30-second community voting window** (accepted answers are preserved in history and archived into centralized **Peer Q&A**, while downvoted answers are grayed out in room history).
+  - Cross-room search and Q&A archive so students can quickly look up previously answered questions or ask new ones.
+- **Pomodoro & Focus Tools:**
+  - Floating, draggable **alarm clock mascot** on the Home and Live Room screens — single tap opens the Pomodoro settings modal with directly editable `MM : SS` duration, quick step controls, Start/Pause, and Reset.
+  - Compact focus session controls and a centered bottom control dock (`Camera`, `Desk`, `Ambient`, `Chat`) inside live rooms, plus a break mini-game overlay when focus blocks complete.
+- **Ambient Sound Mixer:**
+  - 4-channel audio mixer (**Rain**, **Keyboard**, **Paper**, **Cafe**) with individual toggles, volume sliders, presets, and cross-platform playback powered by `expo-audio` on native and the Web Audio API on web.
+- **Gamification & Profiles:**
+  - Level and rank progression (**Learner** → **Helper** → **Pro Helper**), **Pro at [Topic]** specialist certification quizzes, shareable PNG **Study Receipt** cards, **Privacy & Security** (`Ask` private chat availability), **FAQ**, and **Manage Profile** (Major, Courses, Interests, and Study Goal).
 
-## Project Structure
+## Tech Stack
 
-```text
-Studyble/
-├── App.tsx                                # Root navigation & state orchestration
-├── assets/
-│   └── sounds/
-│       └── README.md                      # Setup guide for rain.mp3, keyboard.mp3, paper.mp3, cafe.mp3
-├── src/
-│   ├── audio/
-│   │   ├── ambientSources.ts              # Local MP3 asset registry (safe null defaults)
-│   │   ├── proceduralWav.ts               # Pure-TS looping PCM WAV fallback URI generator
-│   │   └── ambientAudioEngine.ts          # Cross-platform Web Audio + native Expo audio engine
-│   ├── types/studyble.ts                  # Core TypeScript domain models
-│   ├── utils/progression.ts               # Level/rank formula, sorting & 24h cooldown helpers
-│   ├── storage/storage.ts                 # AsyncStorage persistence, seed data & companion bots
-│   ├── theme/tokens.ts                    # Warm light co-working color palette tokens
-│   ├── components/
-│   │   ├── EmptyStateBox.tsx              # Reusable empty state card
-│   │   ├── SectionCard.tsx                # Soft-surface card container
-│   │   ├── StudyParticipantCard.tsx       # Participant card (avatar/desk/face, badges, Ask 1-on-1)
-│   │   ├── PrivateChatModal.tsx           # 1-on-1 help modal with 24h anti-farming cooldown
-│   │   ├── ProQuizModal.tsx               # 5-question "Pro At" specialist certification quiz
-│   │   ├── StudyReceiptModal.tsx          # Shareable receipt summary card (React Native Share API)
-│   │   ├── BreakGameModal.tsx             # 6-pair (12-card) study memory match break mini-game
-│   │   └── AmbientMixerBar.tsx            # 4-channel stateful ambient mixer (Rain, Keyboard, Paper, Cafe)
-│   └── screens/
-│       ├── RoomsScreen.tsx                # Category-filtered live study rooms directory
-│       ├── LiveRoomScreen.tsx             # Study Grid, Focus Timer, Extras Dock, Chat & Archive
-│       ├── QnAScreen.tsx                  # Peer Q&A feed & composer
-│       ├── QuestionDetailScreen.tsx       # Question detail & peer replies
-│       └── ProfileScreen.tsx              # Progression, badges, receipt, ambient mix & settings
-└── README.md
-```
+- **Framework:** React Native, Expo (SDK 58), TypeScript
+- **Navigation:** React Navigation (`@react-navigation/native`, `@react-navigation/bottom-tabs`, `@react-navigation/native-stack`)
+- **Local Persistence:** AsyncStorage (`@react-native-async-storage/async-storage`)
+- **Real-Time Backend:** Firebase Realtime Database (`firebase`)
+- **Real-Time Video:** LiveKit WebRTC (`livekit-client`, `@livekit/react-native`)
+- **Audio & Media:** `expo-audio`, `expo-camera`, `expo-keep-awake`, `expo-sharing`, `react-native-view-shot`
 
-## Setup & Run with Expo
+## Setup & Running Locally
 
-1. **Install dependencies**:
+1. **Install dependencies:**
+
    ```bash
    npm install
    ```
-2. **Type-check**:
+
+2. **Configure environment variables:**
+
+   Copy `.env.example` to `.env` and fill in your Firebase and LiveKit credentials:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Required variables in `.env`:
+
+   ```env
+   # Firebase Realtime Database
+   EXPO_PUBLIC_FIREBASE_API_KEY=...
+   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=...
+   EXPO_PUBLIC_FIREBASE_DATABASE_URL=...
+   EXPO_PUBLIC_FIREBASE_PROJECT_ID=...
+   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=...
+   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=...
+   EXPO_PUBLIC_FIREBASE_APP_ID=...
+
+   # LiveKit WebRTC
+   EXPO_PUBLIC_LIVEKIT_URL=wss://your-project.livekit.cloud
+   EXPO_PUBLIC_LIVEKIT_TOKEN_ENDPOINT=
+   EXPO_PUBLIC_LIVEKIT_API_KEY=...
+   EXPO_PUBLIC_LIVEKIT_API_SECRET=...
+   ```
+
+3. **Start the development server (Expo Go / Simulator / Web):**
+
+   ```bash
+   npx expo start -c
+   ```
+
+4. **Type-check:**
+
    ```bash
    npx tsc --noEmit
    ```
-3. **Start the Expo development server**:
-   ```bash
-   npx expo start
-   ```
-4. Scan the QR code with **Expo Go** or press `i` (iOS), `a` (Android), or `w` (Web).
+
+## Deployment & Platform Installation
+
+### Web / PWA (Expo Hosting)
+
+Export the production web bundle and deploy with EAS Hosting:
+
+```bash
+npx expo export --platform web
+npx -y eas-cli@latest deploy --prod
+```
+
+### Android (Preview APK)
+
+Build a standalone Android APK via EAS Build:
+
+```bash
+npx -y eas-cli@latest build --profile preview --platform android --non-interactive
+```
+
+### Installing Studyble on Desktop & Mobile
+
+- **macOS & Windows (PWA):**
+  - Open [https://studyble.expo.app](https://studyble.expo.app) in **Brave**, **Chrome**, or **Edge** and click **Install Studyble** from the address bar / browser menu.
+  - On **macOS Safari**, open [https://studyble.expo.app](https://studyble.expo.app) and choose **File → Add to Dock**.
+- **iOS:**
+  - Open [https://studyble.expo.app](https://studyble.expo.app) in **Safari**, tap **Share**, and select **Add to Home Screen**.

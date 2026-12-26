@@ -28,6 +28,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { registerNativeAudioAdapter } from './src/audio/ambientAudioEngine';
+import { AnimatedSplashOverlay } from './src/components/AnimatedSplashOverlay';
 import {
   BreakAlarmOverlay,
   BreakAlarmOverlayMode,
@@ -151,7 +152,7 @@ const RoomsStack = createNativeStackNavigator<RoomsStackParamList>();
 const QnAStack = createNativeStackNavigator<QnAStackParamList>();
 const ProfileStack = createNativeStackNavigator<ProfileStackParamList>();
 
-void SplashScreen.preventAutoHideAsync().catch(() => {});
+void SplashScreen.preventAutoHideAsync().catch(() => { });
 
 const STUDYBLE_NAV_THEME: Theme = {
   ...DefaultTheme,
@@ -237,14 +238,14 @@ function buildQuestionFromLiveMessage(
     resolutionNote: msg.resolutionNote,
     answers: msg.answerText
       ? [
-          {
-            id: `ans-${msg.id}`,
-            author: msg.answererName ?? 'Peer',
-            body: msg.answerText,
-            createdAt: msg.createdAt,
-            verified: msg.verified,
-          },
-        ]
+        {
+          id: `ans-${msg.id}`,
+          author: msg.answererName ?? 'Peer',
+          body: msg.answerText,
+          createdAt: msg.createdAt,
+          verified: msg.verified,
+        },
+      ]
       : [],
   };
 }
@@ -301,6 +302,7 @@ export default function App() {
     useState<boolean>(false);
   const [onboardingInitialStep, setOnboardingInitialStep] =
     useState<OnboardingStep>('welcome');
+  const [showAnimatedSplash, setShowAnimatedSplash] = useState<boolean>(true);
 
   const registeredProfilesRef =
     useRef<RegisteredUserProfiles>(registeredProfiles);
@@ -384,15 +386,15 @@ export default function App() {
           const nextAnswers =
             hasSyncedAnswer && msg.answerText
               ? [
-                  ...existing.answers,
-                  {
-                    id: msg.answerId || `ans-${msg.id}`,
-                    author: msg.answererName || 'Peer',
-                    body: msg.answerText,
-                    createdAt: msg.createdAt,
-                    verified: msg.status === 'accepted',
-                  },
-                ]
+                ...existing.answers,
+                {
+                  id: msg.answerId || `ans-${msg.id}`,
+                  author: msg.answererName || 'Peer',
+                  body: msg.answerText,
+                  createdAt: msg.createdAt,
+                  verified: msg.status === 'accepted',
+                },
+              ]
               : existing.answers;
           byId.set(msg.id, {
             ...existing,
@@ -420,14 +422,14 @@ export default function App() {
             resolutionNote: msg.resolutionNote,
             answers: msg.answerText
               ? [
-                  {
-                    id: msg.answerId || `ans-${msg.id}`,
-                    author: msg.answererName || 'Peer',
-                    body: msg.answerText,
-                    createdAt: msg.createdAt,
-                    verified: msg.status === 'accepted',
-                  },
-                ]
+                {
+                  id: msg.answerId || `ans-${msg.id}`,
+                  author: msg.answererName || 'Peer',
+                  body: msg.answerText,
+                  createdAt: msg.createdAt,
+                  verified: msg.status === 'accepted',
+                },
+              ]
               : [],
           });
         }
@@ -494,7 +496,7 @@ export default function App() {
     void setAudioModeAsync({
       playsInSilentMode: true,
       interruptionMode: 'mixWithOthers',
-    }).catch(() => {});
+    }).catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -522,11 +524,11 @@ export default function App() {
         ...(sessionMatchedProfile ?? data.profile),
         ...(data.activeSession.hasSignedIn && data.activeSession.activeUsername
           ? {
-              studentName:
-                sessionMatchedProfile?.studentName ||
-                data.activeSession.activeUsername,
-              onboardingCompleted: true,
-            }
+            studentName:
+              sessionMatchedProfile?.studentName ||
+              data.activeSession.activeUsername,
+            onboardingCompleted: true,
+          }
           : {}),
         studyMode: 'avatar',
       };
@@ -631,10 +633,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (fontsReady && !isLoading) {
-      void SplashScreen.hideAsync().catch(() => {});
+    if (fontsReady) {
+      void SplashScreen.hideAsync().catch(() => { });
     }
-  }, [fontsReady, isLoading]);
+  }, [fontsReady]);
 
   // Keep the active user's profile synced in the username registry whenever points, sessions, badges, or preferences change
   useEffect(() => {
@@ -796,8 +798,8 @@ export default function App() {
         questionMeta && questionMeta.id === questionId
           ? questionMeta
           : targetRoom?.activeLiveQuestion?.id === questionId
-          ? targetRoom.activeLiveQuestion
-          : undefined;
+            ? targetRoom.activeLiveQuestion
+            : undefined;
       if (!targetRoom || !activeQSnapshot) {
         return { ok: false, error: 'Question is no longer available.' };
       }
@@ -856,32 +858,32 @@ export default function App() {
           const hasQuestionMsg = room.messages.some((m) => m.id === activeQ.id);
           const nextMessages = hasQuestionMsg
             ? room.messages.map((m) =>
-                m.id === activeQ.id
-                  ? {
-                      ...m,
-                      answerText: clean,
-                      answererName,
-                      createdAtMs: now,
-                    }
-                  : m
-              )
-            : [
-                {
-                  id: activeQ.id,
-                  senderId: activeQ.askerId,
-                  sender: activeQ.askerName,
-                  text: activeQ.text,
-                  kind: 'question' as LiveMessageKind,
-                  votes: 1,
-                  hasVoted: false,
-                  verified: false,
+              m.id === activeQ.id
+                ? {
+                  ...m,
                   answerText: clean,
                   answererName,
-                  createdAt: 'Just now',
                   createdAtMs: now,
-                },
-                ...room.messages,
-              ];
+                }
+                : m
+            )
+            : [
+              {
+                id: activeQ.id,
+                senderId: activeQ.askerId,
+                sender: activeQ.askerName,
+                text: activeQ.text,
+                kind: 'question' as LiveMessageKind,
+                votes: 1,
+                hasVoted: false,
+                verified: false,
+                answerText: clean,
+                answererName,
+                createdAt: 'Just now',
+                createdAtMs: now,
+              },
+              ...room.messages,
+            ];
 
           return {
             ...room,
@@ -910,37 +912,37 @@ export default function App() {
       );
       const syncedLiveQuestion: QuestionItem = existingLiveQ
         ? {
-            ...existingLiveQ,
-            createdAtMs: now,
-            answers: [...existingLiveQ.answers, newAnswerEntry],
-          }
+          ...existingLiveQ,
+          createdAtMs: now,
+          answers: [...existingLiveQ.answers, newAnswerEntry],
+        }
         : {
-            id: activeQSnapshot.id,
-            title: activeQSnapshot.text,
-            detail: '',
-            topic: targetRoom.title,
-            author: activeQSnapshot.askerName,
-            roomId: targetRoom.id,
-            roomTitle: targetRoom.title,
-            createdAt: activeQSnapshot.createdAt,
-            createdAtMs: now,
-            votes: 1,
-            hasVoted: false,
-            answers: [newAnswerEntry],
-          };
+          id: activeQSnapshot.id,
+          title: activeQSnapshot.text,
+          detail: '',
+          topic: targetRoom.title,
+          author: activeQSnapshot.askerName,
+          roomId: targetRoom.id,
+          roomTitle: targetRoom.title,
+          createdAt: activeQSnapshot.createdAt,
+          createdAtMs: now,
+          votes: 1,
+          hasVoted: false,
+          answers: [newAnswerEntry],
+        };
 
       setQuestions((prev) => {
         const exists = prev.some((q) => q.id === questionId);
         const updated = exists
           ? prev.map((q) =>
-              q.id === questionId
-                ? {
-                    ...q,
-                    createdAtMs: now,
-                    answers: [...q.answers, newAnswerEntry],
-                  }
-                : q
-            )
+            q.id === questionId
+              ? {
+                ...q,
+                createdAtMs: now,
+                answers: [...q.answers, newAnswerEntry],
+              }
+              : q
+          )
           : [syncedLiveQuestion, ...prev];
         void saveQuestions(updated);
         return updated;
@@ -1078,40 +1080,40 @@ export default function App() {
           );
           const nextMessages = hasQuestionMsg
             ? room.messages.map((m) =>
-                m.id === ans.questionId
-                  ? {
-                      ...m,
-                      status: 'discarded' as const,
-                      verified: false,
-                      answerText: ans.text,
-                      answererName: ans.answererName,
-                      upVotes: ans.upVotes,
-                      downVotes: ans.downVotes,
-                      resolutionNote: discardedNote,
-                      createdAtMs: now,
-                    }
-                  : m
-              )
-            : [
-                {
-                  id: ans.questionId || `m-discarded-${ans.id}`,
-                  sender: ans.askerName,
-                  text: ans.questionText,
-                  kind: 'question' as LiveMessageKind,
-                  votes: ans.upVotes,
-                  hasVoted: false,
-                  verified: false,
+              m.id === ans.questionId
+                ? {
+                  ...m,
                   status: 'discarded' as const,
+                  verified: false,
                   answerText: ans.text,
                   answererName: ans.answererName,
                   upVotes: ans.upVotes,
                   downVotes: ans.downVotes,
                   resolutionNote: discardedNote,
-                  createdAt: 'Just now',
                   createdAtMs: now,
-                },
-                ...room.messages,
-              ];
+                }
+                : m
+            )
+            : [
+              {
+                id: ans.questionId || `m-discarded-${ans.id}`,
+                sender: ans.askerName,
+                text: ans.questionText,
+                kind: 'question' as LiveMessageKind,
+                votes: ans.upVotes,
+                hasVoted: false,
+                verified: false,
+                status: 'discarded' as const,
+                answerText: ans.text,
+                answererName: ans.answererName,
+                upVotes: ans.upVotes,
+                downVotes: ans.downVotes,
+                resolutionNote: discardedNote,
+                createdAt: 'Just now',
+                createdAtMs: now,
+              },
+              ...room.messages,
+            ];
 
           void resolveRoomAnswerInFirebase({
             roomId: getSharedRoomId(room),
@@ -1161,41 +1163,41 @@ export default function App() {
         );
         const nextMessages = hasQuestionMsg
           ? room.messages.map((m) =>
-              m.id === ans.questionId
-                ? {
-                    ...m,
-                    status: 'accepted' as const,
-                    verified: true,
-                    votes: Math.max(VERIFIED_VOTE_THRESHOLD, ans.upVotes),
-                    answerText: ans.text,
-                    answererName: ans.answererName,
-                    upVotes: ans.upVotes,
-                    downVotes: ans.downVotes,
-                    resolutionNote,
-                    createdAtMs: now,
-                  }
-                : m
-            )
-          : [
-              {
-                id: ans.questionId || `m-verified-${ans.id}`,
-                sender: ans.askerName,
-                text: ans.questionText,
-                kind: 'question' as LiveMessageKind,
-                votes: Math.max(VERIFIED_VOTE_THRESHOLD, ans.upVotes),
-                hasVoted: true,
-                verified: true,
+            m.id === ans.questionId
+              ? {
+                ...m,
                 status: 'accepted' as const,
+                verified: true,
+                votes: Math.max(VERIFIED_VOTE_THRESHOLD, ans.upVotes),
                 answerText: ans.text,
                 answererName: ans.answererName,
                 upVotes: ans.upVotes,
                 downVotes: ans.downVotes,
                 resolutionNote,
-                createdAt: 'Verified',
                 createdAtMs: now,
-              },
-              ...room.messages,
-            ];
+              }
+              : m
+          )
+          : [
+            {
+              id: ans.questionId || `m-verified-${ans.id}`,
+              sender: ans.askerName,
+              text: ans.questionText,
+              kind: 'question' as LiveMessageKind,
+              votes: Math.max(VERIFIED_VOTE_THRESHOLD, ans.upVotes),
+              hasVoted: true,
+              verified: true,
+              status: 'accepted' as const,
+              answerText: ans.text,
+              answererName: ans.answererName,
+              upVotes: ans.upVotes,
+              downVotes: ans.downVotes,
+              resolutionNote,
+              createdAt: 'Verified',
+              createdAtMs: now,
+            },
+            ...room.messages,
+          ];
 
         void resolveRoomAnswerInFirebase({
           roomId: getSharedRoomId(room),
@@ -1701,8 +1703,8 @@ export default function App() {
         const sourceList = exists
           ? prev
           : baseVerifiedQ
-          ? [baseVerifiedQ, ...prev]
-          : prev;
+            ? [baseVerifiedQ, ...prev]
+            : prev;
         const updated = sourceList.map((q) =>
           q.id === questionId ? applyVerifyToQuestion(q) : q
         );
@@ -1810,9 +1812,9 @@ export default function App() {
     );
     const syncedAnsweredQuestion: QuestionItem | null = baseAnsweredQ
       ? {
-          ...baseAnsweredQ,
-          answers: [...baseAnsweredQ.answers, newAnswer],
-        }
+        ...baseAnsweredQ,
+        answers: [...baseAnsweredQ.answers, newAnswer],
+      }
       : null;
 
     setQuestions((prev) => {
@@ -1820,8 +1822,8 @@ export default function App() {
       const sourceList = exists
         ? prev
         : baseAnsweredQ
-        ? [baseAnsweredQ, ...prev]
-        : prev;
+          ? [baseAnsweredQ, ...prev]
+          : prev;
       const updated = sourceList.map((q) =>
         q.id === questionId ? { ...q, answers: [...q.answers, newAnswer] } : q
       );
@@ -2032,10 +2034,10 @@ export default function App() {
       const restoredProfile: StudyProfileState = signInResult.record
         ? buildProfileFromRemoteRecord(signInResult.record, localProfile)
         : {
-            ...localProfile!,
-            onboardingCompleted: true,
-            studyMode: 'avatar',
-          };
+          ...localProfile!,
+          onboardingCompleted: true,
+          studyMode: 'avatar',
+        };
 
       // Backfill legacy local-only profile to Firebase RTDB if it was not yet uploaded
       if (signInResult.notFound && localProfile) {
@@ -2245,44 +2247,32 @@ export default function App() {
     return null;
   }
 
-  if (isLoading) {
-    return (
-      <SafeAreaView style={styles.loadingContainer}>
-        <StatusBar style="dark" />
-        <ActivityIndicator size="large" color={COLORS.navy} />
-        <Text style={styles.loadingText}>Loading Studyble...</Text>
-      </SafeAreaView>
-    );
-  }
-
-  if (!hasConfirmedUsername) {
-    return (
-      <View style={styles.root}>
-        <StatusBar style="dark" />
-        <OnboardingFlowScreen
-          initialStep={onboardingInitialStep}
-          initialUsername=""
-          onCheckNewUsername={handleCheckNewUsername}
-          onSignInExistingUser={handleSignInExistingUser}
-          onCompleteNewUserSetup={handleCompleteNewUserSetup}
-        />
-      </View>
-    );
-  }
-
   const breakOverlayMode: BreakAlarmOverlayMode =
     breakCueCountdown !== null && breakCueCountdown > 0
       ? 'break-cue'
       : isBreakFinished
-      ? 'back-to-study'
-      : null;
+        ? 'back-to-study'
+        : null;
 
   return (
     <SafeAreaProvider>
       <View style={styles.root}>
-        <NavigationContainer theme={STUDYBLE_NAV_THEME}>
-          <StatusBar style="dark" />
-          <Tab.Navigator
+        <StatusBar style={showAnimatedSplash ? 'light' : 'dark'} />
+        {isLoading ? (
+          <View style={styles.splashRoot} />
+        ) : !hasConfirmedUsername ? (
+          <OnboardingFlowScreen
+            initialStep={onboardingInitialStep}
+            initialUsername=""
+            isSplashVisible={showAnimatedSplash}
+            onCheckNewUsername={handleCheckNewUsername}
+            onSignInExistingUser={handleSignInExistingUser}
+            onCompleteNewUserSetup={handleCompleteNewUserSetup}
+          />
+        ) : (
+          <>
+            <NavigationContainer theme={STUDYBLE_NAV_THEME}>
+              <Tab.Navigator
             tabBar={(props) => <SlidingTabBar {...props} />}
             screenOptions={{
               headerShown: false,
@@ -2296,195 +2286,204 @@ export default function App() {
               },
             }}
           >
-          <Tab.Screen
-            name="RoomsTab"
-            options={({ route }) => {
-              const focusedRoute =
-                getFocusedRouteNameFromRoute(route) ?? 'RoomsList';
-              const isInLiveRoom = focusedRoute === 'LiveRoom';
-              return {
-                title: 'Study Rooms',
-                tabBarStyle: isInLiveRoom
-                  ? { display: 'none' }
-                  : BASE_TAB_BAR_STYLE,
-              };
-            }}
-          >
-            {() => (
-              <RoomsStack.Navigator screenOptions={{ headerShown: false }}>
-                <RoomsStack.Screen name="RoomsList">
-                  {({ navigation }) => (
-                    <RoomsScreen
-                      rooms={rooms}
-                      profile={profile}
-                      onEnterLiveRoom={(roomId) => {
-                        handleEnterLiveRoom(roomId);
-                        navigation.navigate('LiveRoom', { roomId });
-                      }}
-                      onOpenManageProfile={() =>
-                        navigation
-                          .getParent()
-                          ?.navigate('ProfileTab', { screen: 'ManageProfile' })
-                      }
-                      focusMinutes={focusMinutes}
-                      secondsLeft={secondsLeft}
-                      isRunning={isRunning}
-                      isAlarmFinished={isAlarmFinished}
-                      onSetFocusMinutes={handleSetFocusMinutes}
-                      onSetFocusDurationSeconds={handleSetFocusDurationSeconds}
-                      onToggleTimer={handleToggleTimer}
-                      onResetTimer={handleResetTimer}
-                    />
-                  )}
-                </RoomsStack.Screen>
-                <RoomsStack.Screen name="LiveRoom">
-                  {({ navigation, route }) => (
-                    <LiveRoomScreen
-                      room={rooms.find((r) => r.id === route.params.roomId)}
-                      profile={profile}
-                      deviceUserId={deviceUserId}
-                      onLeaveRoom={(roomId) => {
-                        handleLeaveRoom(roomId);
-                        navigation.goBack();
-                      }}
-                      onSendLiveMessage={handleSendLiveMessage}
-                      onToggleLiveVote={handleToggleLiveVote}
-                      onSubmitLiveAnswer={handleSubmitLiveAnswer}
-                      onVoteLiveAnswer={handleVoteLiveAnswer}
-                      onDismissLiveAnswer={handleDismissLiveAnswer}
-                      onChangeStudyMode={handleChangeStudyMode}
-                      onUpdateGoal={handleUpdateGoal}
-                      onCompletePrivateHelp={handleCompletePrivateHelp}
-                      onUpdateAmbientMixer={handleUpdateAmbientMixer}
-                      focusMinutes={focusMinutes}
-                      secondsLeft={secondsLeft}
-                      breakSecondsLeft={
-                        breakEndAtMs !== null ? breakSecondsLeft : null
-                      }
-                      isRunning={isRunning}
-                      isAlarmFinished={isAlarmFinished}
-                      isBreakOverlayActive={breakOverlayMode !== null}
-                      onSetFocusMinutes={handleSetFocusMinutes}
-                      onSetFocusDurationSeconds={handleSetFocusDurationSeconds}
-                      onToggleTimer={handleToggleTimer}
-                      onResetTimer={handleResetTimer}
-                      onOpenBreakGame={handleOpenBreakGame}
-                    />
-                  )}
-                </RoomsStack.Screen>
-              </RoomsStack.Navigator>
-            )}
-          </Tab.Screen>
+            <Tab.Screen
+              name="RoomsTab"
+              options={({ route }) => {
+                const focusedRoute =
+                  getFocusedRouteNameFromRoute(route) ?? 'RoomsList';
+                const isInLiveRoom = focusedRoute === 'LiveRoom';
+                return {
+                  title: 'Study Rooms',
+                  tabBarStyle: isInLiveRoom
+                    ? { display: 'none' }
+                    : BASE_TAB_BAR_STYLE,
+                };
+              }}
+            >
+              {() => (
+                <RoomsStack.Navigator screenOptions={{ headerShown: false }}>
+                  <RoomsStack.Screen name="RoomsList">
+                    {({ navigation }) => (
+                      <RoomsScreen
+                        rooms={rooms}
+                        profile={profile}
+                        onEnterLiveRoom={(roomId) => {
+                          handleEnterLiveRoom(roomId);
+                          navigation.navigate('LiveRoom', { roomId });
+                        }}
+                        onOpenManageProfile={() =>
+                          navigation
+                            .getParent()
+                            ?.navigate('ProfileTab', { screen: 'ManageProfile' })
+                        }
+                        focusMinutes={focusMinutes}
+                        secondsLeft={secondsLeft}
+                        isRunning={isRunning}
+                        isAlarmFinished={isAlarmFinished}
+                        onSetFocusMinutes={handleSetFocusMinutes}
+                        onSetFocusDurationSeconds={handleSetFocusDurationSeconds}
+                        onToggleTimer={handleToggleTimer}
+                        onResetTimer={handleResetTimer}
+                      />
+                    )}
+                  </RoomsStack.Screen>
+                  <RoomsStack.Screen name="LiveRoom">
+                    {({ navigation, route }) => (
+                      <LiveRoomScreen
+                        room={rooms.find((r) => r.id === route.params.roomId)}
+                        profile={profile}
+                        deviceUserId={deviceUserId}
+                        onLeaveRoom={(roomId) => {
+                          handleLeaveRoom(roomId);
+                          navigation.goBack();
+                        }}
+                        onSendLiveMessage={handleSendLiveMessage}
+                        onToggleLiveVote={handleToggleLiveVote}
+                        onSubmitLiveAnswer={handleSubmitLiveAnswer}
+                        onVoteLiveAnswer={handleVoteLiveAnswer}
+                        onDismissLiveAnswer={handleDismissLiveAnswer}
+                        onChangeStudyMode={handleChangeStudyMode}
+                        onUpdateGoal={handleUpdateGoal}
+                        onCompletePrivateHelp={handleCompletePrivateHelp}
+                        onUpdateAmbientMixer={handleUpdateAmbientMixer}
+                        focusMinutes={focusMinutes}
+                        secondsLeft={secondsLeft}
+                        breakSecondsLeft={
+                          breakEndAtMs !== null ? breakSecondsLeft : null
+                        }
+                        isRunning={isRunning}
+                        isAlarmFinished={isAlarmFinished}
+                        isBreakOverlayActive={breakOverlayMode !== null}
+                        onSetFocusMinutes={handleSetFocusMinutes}
+                        onSetFocusDurationSeconds={handleSetFocusDurationSeconds}
+                        onToggleTimer={handleToggleTimer}
+                        onResetTimer={handleResetTimer}
+                        onOpenBreakGame={handleOpenBreakGame}
+                      />
+                    )}
+                  </RoomsStack.Screen>
+                </RoomsStack.Navigator>
+              )}
+            </Tab.Screen>
 
-          <Tab.Screen name="QnATab" options={{ title: 'Q&A' }}>
-            {() => (
-              <QnAStack.Navigator screenOptions={{ headerShown: false }}>
-                <QnAStack.Screen name="QnAList">
-                  {({ navigation }) => (
-                    <QnAScreen
-                      questions={unifiedQuestions}
-                      onOpenQuestion={(questionId) =>
-                        navigation.navigate('QuestionDetail', { questionId })
-                      }
-                      onAddQuestion={handleAddQuestion}
-                    />
-                  )}
-                </QnAStack.Screen>
-                <QnAStack.Screen name="QuestionDetail">
-                  {({ navigation, route }) => (
-                    <QuestionDetailScreen
-                      question={unifiedQuestions.find(
-                        (q) => q.id === route.params.questionId
-                      )}
-                      studentName={profile.studentName}
-                      verifiedItemIds={profile.verifiedItemIds}
-                      onAddAnswer={handleAddAnswer}
-                      onVerifyAnswer={handleVerifyAnswer}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </QnAStack.Screen>
-              </QnAStack.Navigator>
-            )}
-          </Tab.Screen>
+            <Tab.Screen name="QnATab" options={{ title: 'Q&A' }}>
+              {() => (
+                <QnAStack.Navigator screenOptions={{ headerShown: false }}>
+                  <QnAStack.Screen name="QnAList">
+                    {({ navigation }) => (
+                      <QnAScreen
+                        questions={unifiedQuestions}
+                        onOpenQuestion={(questionId) =>
+                          navigation.navigate('QuestionDetail', { questionId })
+                        }
+                        onAddQuestion={handleAddQuestion}
+                      />
+                    )}
+                  </QnAStack.Screen>
+                  <QnAStack.Screen name="QuestionDetail">
+                    {({ navigation, route }) => (
+                      <QuestionDetailScreen
+                        question={unifiedQuestions.find(
+                          (q) => q.id === route.params.questionId
+                        )}
+                        studentName={profile.studentName}
+                        verifiedItemIds={profile.verifiedItemIds}
+                        onAddAnswer={handleAddAnswer}
+                        onVerifyAnswer={handleVerifyAnswer}
+                        onBack={() => navigation.goBack()}
+                      />
+                    )}
+                  </QnAStack.Screen>
+                </QnAStack.Navigator>
+              )}
+            </Tab.Screen>
 
-          <Tab.Screen name="ProfileTab" options={{ title: 'Profile' }}>
-            {() => (
-              <ProfileStack.Navigator screenOptions={{ headerShown: false }}>
-                <ProfileStack.Screen name="ProfileHome">
-                  {({ navigation }) => (
-                    <ProfileScreen
-                      profile={profile}
-                      onNavigate={(screen) => navigation.navigate(screen)}
-                      onSignOut={handleSignOut}
-                      onResetAll={handleResetAll}
-                    />
-                  )}
-                </ProfileStack.Screen>
-                <ProfileStack.Screen name="ManageProfile">
-                  {({ navigation }) => (
-                    <ManageProfileScreen
-                      profile={profile}
-                      onUpdateProfile={handleUpdateProfile}
-                      onResetAll={handleResetAll}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </ProfileStack.Screen>
-                <ProfileStack.Screen name="ProAtCertification">
-                  {({ navigation }) => (
-                    <ProAtCertificationScreen
-                      unlockedBadges={profile.specialistBadges}
-                      onUnlockBadge={handleUnlockBadge}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </ProfileStack.Screen>
-                <ProfileStack.Screen name="StudyReceipt">
-                  {({ navigation }) => (
-                    <StudyReceiptScreen
-                      profile={profile}
-                      joinedRoomsCount={rooms.filter((r) => r.isJoined).length}
-                      questionsCount={unifiedQuestions.length}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </ProfileStack.Screen>
-                <ProfileStack.Screen name="PrivacySettings">
-                  {({ navigation }) => (
-                    <PrivacySettingsScreen
-                      profile={profile}
-                      onUpdateProfile={handleUpdateProfile}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </ProfileStack.Screen>
-                <ProfileStack.Screen name="ProfileFAQ">
-                  {({ navigation }) => (
-                    <ProfileFAQScreen
-                      profile={profile}
-                      onBack={() => navigation.goBack()}
-                    />
-                  )}
-                </ProfileStack.Screen>
-              </ProfileStack.Navigator>
-            )}
-          </Tab.Screen>
-        </Tab.Navigator>
-      </NavigationContainer>
+            <Tab.Screen name="ProfileTab" options={{ title: 'Profile' }}>
+              {() => (
+                <ProfileStack.Navigator screenOptions={{ headerShown: false }}>
+                  <ProfileStack.Screen name="ProfileHome">
+                    {({ navigation }) => (
+                      <ProfileScreen
+                        profile={profile}
+                        onNavigate={(screen) => navigation.navigate(screen)}
+                        onSignOut={handleSignOut}
+                        onResetAll={handleResetAll}
+                      />
+                    )}
+                  </ProfileStack.Screen>
+                  <ProfileStack.Screen name="ManageProfile">
+                    {({ navigation }) => (
+                      <ManageProfileScreen
+                        profile={profile}
+                        onUpdateProfile={handleUpdateProfile}
+                        onResetAll={handleResetAll}
+                        onBack={() => navigation.goBack()}
+                      />
+                    )}
+                  </ProfileStack.Screen>
+                  <ProfileStack.Screen name="ProAtCertification">
+                    {({ navigation }) => (
+                      <ProAtCertificationScreen
+                        unlockedBadges={profile.specialistBadges}
+                        onUnlockBadge={handleUnlockBadge}
+                        onBack={() => navigation.goBack()}
+                      />
+                    )}
+                  </ProfileStack.Screen>
+                  <ProfileStack.Screen name="StudyReceipt">
+                    {({ navigation }) => (
+                      <StudyReceiptScreen
+                        profile={profile}
+                        joinedRoomsCount={rooms.filter((r) => r.isJoined).length}
+                        questionsCount={unifiedQuestions.length}
+                        onBack={() => navigation.goBack()}
+                      />
+                    )}
+                  </ProfileStack.Screen>
+                  <ProfileStack.Screen name="PrivacySettings">
+                    {({ navigation }) => (
+                      <PrivacySettingsScreen
+                        profile={profile}
+                        onUpdateProfile={handleUpdateProfile}
+                        onBack={() => navigation.goBack()}
+                      />
+                    )}
+                  </ProfileStack.Screen>
+                  <ProfileStack.Screen name="ProfileFAQ">
+                    {({ navigation }) => (
+                      <ProfileFAQScreen
+                        profile={profile}
+                        onBack={() => navigation.goBack()}
+                      />
+                    )}
+                  </ProfileStack.Screen>
+                </ProfileStack.Navigator>
+              )}
+            </Tab.Screen>
+          </Tab.Navigator>
+        </NavigationContainer>
 
-      <BreakGameModal
-        visible={breakGameOpen && breakOverlayMode === null}
-        breakSecondsLeft={breakEndAtMs !== null ? breakSecondsLeft : null}
-        onClose={handleCloseBreakGame}
-      />
+        <BreakGameModal
+          visible={breakGameOpen && breakOverlayMode === null}
+          breakSecondsLeft={breakEndAtMs !== null ? breakSecondsLeft : null}
+          onClose={handleCloseBreakGame}
+        />
 
-        <BreakAlarmOverlay
+      <BreakAlarmOverlay
           mode={breakOverlayMode}
           countdown={breakCueCountdown}
           onStartNextFocus={handleStartNextFocusAfterBreak}
           onDismiss={handleDismissBreakAlarm}
         />
+          </>
+        )}
+
+        {showAnimatedSplash ? (
+          <AnimatedSplashOverlay
+            isReady={!isLoading}
+            onFinish={() => setShowAnimatedSplash(false)}
+          />
+        ) : null}
       </View>
     </SafeAreaProvider>
   );
@@ -2493,6 +2492,10 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  splashRoot: {
+    flex: 1,
+    backgroundColor: '#5A1120',
   },
   loadingContainer: {
     flex: 1,
