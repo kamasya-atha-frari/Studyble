@@ -1723,13 +1723,7 @@ export function LiveRoomScreen({
             >
               {activeView === 'grid' ? (
                 <View style={styles.gridStageCenter}>
-                  {presenceState === 'unconfigured' ? (
-                    <View style={[styles.syncBanner, { width: pageWidth }]}>
-                      <Text style={styles.syncBannerText}>
-                        Room #{sharedRoomId} · Add Firebase credentials in .env to sync devices in real time
-                      </Text>
-                    </View>
-                  ) : presenceState === 'error' ? (
+                  {presenceState === 'error' ? (
                     <View style={[styles.syncBanner, { width: pageWidth }]}>
                       <Text style={styles.syncBannerText}>
                         Realtime sync reconnecting… {presenceError}
