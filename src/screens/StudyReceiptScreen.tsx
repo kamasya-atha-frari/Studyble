@@ -4,13 +4,10 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import * as Sharing from 'expo-sharing';
-import { captureRef } from 'react-native-view-shot';
 import { COLORS, FONTS } from '../theme/tokens';
 import { StudyProfileState } from '../types/studyble';
 import { getProgressionInfo } from '../utils/progression';
@@ -19,6 +16,7 @@ import {
   useResponsiveLayout,
   webPointerStyle,
 } from '../utils/responsive';
+import { shareStudyReceiptImage } from '../utils/shareStudyReceipt';
 
 interface StudyReceiptScreenProps {
   profile: StudyProfileState;
@@ -53,30 +51,6 @@ export function StudyReceiptScreen({
     });
   }, []);
 
-  const buildShareText = () => {
-    const badgesText =
-      profile.specialistBadges.length > 0
-        ? profile.specialistBadges.join(', ')
-        : 'None yet';
-
-    const lines = [
-      '☕ STUDYBLE — STUDY RECEIPT',
-      `Date: ${dateStamp}`,
-      '------------------------------',
-      `Username: ${profile.studentName}`,
-      `Major: ${profile.jurusan}`,
-      `Role & Level: ${progression.rankTitle} (Level ${progression.level})`,
-      `Completed Focus: ${profile.completedFocusMinutes} min (${profile.completedSessions} sessions)`,
-      `Joined Rooms: ${joinedRoomsCount} · Q&A: ${questionsCount}`,
-      `Current Goal: ${profile.goal}`,
-      `Pro At Badges: ${badgesText}`,
-      '------------------------------',
-      `TOTAL POINTS: ${profile.points} pts`,
-      'Keep showing up calmly, one focus block at a time.',
-    ];
-    return lines.join('\n');
-  };
-
   const handleShare = async () => {
     if (isSharing) return;
     setIsSharing(true);
@@ -84,41 +58,22 @@ export function StudyReceiptScreen({
     setShareError(false);
 
     try {
-      const sharingAvailable = await Sharing.isAvailableAsync();
-      if (!sharingAvailable) {
-        const result = await Share.share({
-          title: 'Studyble Study Receipt',
-          message: buildShareText(),
-        });
-        setShareError(false);
-        if (result.action === Share.sharedAction) {
-          setShareFeedback('Image sharing unavailable on this device — shared as text.');
-        } else {
-          setShareFeedback('Share sheet closed.');
-        }
-        return;
-      }
-
-      if (!receiptCardRef.current) {
-        setShareError(true);
-        setShareFeedback('Receipt card is not ready to capture yet. Please try again.');
-        return;
-      }
-
-      const uri = await captureRef(receiptCardRef, {
-        format: 'png',
-        quality: 1,
-        result: 'tmpfile',
+      const result = await shareStudyReceiptImage(receiptCardRef, {
+        username: profile.studentName,
+        major: profile.jurusan,
+        rankTitle: progression.rankTitle,
+        level: progression.level,
+        points: profile.points,
+        completedFocusMinutes: profile.completedFocusMinutes,
+        completedSessions: profile.completedSessions,
+        goal: profile.goal,
+        specialistBadges: profile.specialistBadges,
+        dateStamp,
+        joinedRoomsCount,
+        questionsCount,
       });
-
-      await Sharing.shareAsync(uri, {
-        mimeType: 'image/png',
-        UTI: 'public.png',
-        dialogTitle: 'Share Study Receipt',
-      });
-
-      setShareError(false);
-      setShareFeedback('Study Receipt image ready to share!');
+      setShareError(!result.ok);
+      setShareFeedback(result.message);
     } catch (error) {
       const detail =
         error instanceof Error && error.message.trim()
@@ -248,7 +203,11 @@ export function StudyReceiptScreen({
         ) : null}
 
         <Pressable
-          style={[styles.shareBtn, isSharing && styles.shareBtnDisabled]}
+          style={[
+            styles.shareBtn,
+            webPointerStyle,
+            isSharing && styles.shareBtnDisabled,
+          ]}
           onPress={handleShare}
           disabled={isSharing}
           accessibilityRole="button"

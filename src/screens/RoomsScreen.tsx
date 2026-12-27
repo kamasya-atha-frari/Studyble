@@ -39,6 +39,7 @@ import {
   useResponsiveLayout,
   webPointerStyle,
 } from '../utils/responsive';
+import { useTabFocusEntrance } from '../utils/useTabFocusEntrance';
 
 interface RoomsScreenProps {
   rooms: StudyRoom[];
@@ -391,6 +392,7 @@ export function RoomsScreen({
     height: Math.max(320, windowHeight - 140),
   });
   const scrollY = useRef(new Animated.Value(0)).current;
+  const entranceStyle = useTabFocusEntrance();
 
   const isAlarmRinging = isAlarmFinished || secondsLeft === 0;
   const firebaseEnabled = isFirebaseConfigured();
@@ -695,10 +697,10 @@ export function RoomsScreen({
                 categoryLabel: isMajorRoom
                   ? 'My Major'
                   : item.category === 'General'
-                  ? 'General Room'
-                  : item.category === 'Course'
-                  ? 'My Course'
-                  : 'My Interest',
+                    ? 'General Room'
+                    : item.category === 'Course'
+                      ? 'My Course'
+                      : 'My Interest',
                 iconName: theme.iconName,
                 badgeBg: theme.tileBg,
                 badgeIconColor: theme.iconColor,
@@ -726,16 +728,6 @@ export function RoomsScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.flex} onLayout={handleStageLayout}>
-        {/* Sticky Translucent Blurred Header on Scroll */}
-        <FrostedScrollHeader
-          scrollY={scrollY}
-          onLayout={handleHeaderLayout}
-          contentStyle={styles.headerBlock}
-        >
-          <Text style={styles.brandEyebrow}>PERSONALIZED LIVE STUDY ROOMS</Text>
-          <Text style={styles.headerTitle}>Studyble</Text>
-        </FrostedScrollHeader>
-
         <Animated.ScrollView
           style={styles.flex}
           contentContainerStyle={[
@@ -749,7 +741,7 @@ export function RoomsScreen({
             { useNativeDriver: true }
           )}
         >
-          <View style={styles.sectionsContainer}>
+          <Animated.View style={[styles.sectionsContainer, entranceStyle]}>
             {/* 1. GENERAL ROOM (Always visible to everyone) */}
             {generalOpenRoom ? (
               <View style={styles.sectionBlock}>
@@ -925,8 +917,18 @@ export function RoomsScreen({
                 </View>
               )}
             </View>
-          </View>
+          </Animated.View>
         </Animated.ScrollView>
+
+        {/* Sticky Translucent Blurred Header positioned over scrolling cards */}
+        <FrostedScrollHeader
+          scrollY={scrollY}
+          onLayout={handleHeaderLayout}
+          contentStyle={styles.headerBlock}
+        >
+          <Text style={styles.brandEyebrow}>PERSONALIZED LIVE STUDY ROOMS</Text>
+          <Text style={styles.headerTitle}>Studyble</Text>
+        </FrostedScrollHeader>
 
         {/* Draggable Transparent Pomodoro Alarm Clock Mascot (1x Tap: Open Settings) */}
         <DraggablePomodoroClock

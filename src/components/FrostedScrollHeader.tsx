@@ -13,8 +13,11 @@ import { BlurView } from 'expo-blur';
 const WEB_FROSTED_STYLE: ViewStyle | undefined =
   Platform.OS === 'web'
     ? ({
-        backdropFilter: 'blur(16px)',
-        WebkitBackdropFilter: 'blur(16px)',
+        backgroundColor: 'rgba(255, 253, 247, 0.58)',
+        backgroundImage:
+          'linear-gradient(to bottom, rgba(255, 253, 247, 0.85) 0%, rgba(255, 253, 247, 0.50) 100%)',
+        backdropFilter: 'blur(18px) saturate(140%)',
+        WebkitBackdropFilter: 'blur(18px) saturate(140%)',
       } as unknown as ViewStyle)
     : undefined;
 
@@ -27,8 +30,8 @@ interface FrostedScrollHeaderProps {
 }
 
 /**
- * Sticky top header that sits transparently on Warm Cream at scrollY = 0
- * and smoothly fades in a frosted cream blur + subtle bottom hairline border on scroll.
+ * Sticky absolute-positioned top header that starts transparent over Warm Cream at scrollY = 0
+ * and smoothly fades in a visibly translucent frosted blur backdrop as cards scroll underneath it.
  */
 export function FrostedScrollHeader({
   scrollY,
@@ -45,7 +48,7 @@ export function FrostedScrollHeader({
 
   return (
     <View style={[styles.stickyRoot, style]} onLayout={onLayout}>
-      {/* Smoothly fading frosted blur layer behind header content */}
+      {/* Smoothly fading frosted translucent layer behind header content */}
       <Animated.View
         pointerEvents="none"
         style={[styles.blurLayerWrap, { opacity: blurOpacity }]}
@@ -55,11 +58,12 @@ export function FrostedScrollHeader({
         ) : (
           <>
             <BlurView
-              intensity={45}
+              intensity={50}
               tint="light"
+              blurMethod="dimezisBlurViewSdk31Plus"
               style={StyleSheet.absoluteFill}
             />
-            <View style={styles.nativeCreamTint} />
+            <View style={styles.nativeCreamVeil} />
           </>
         )}
         <View style={styles.bottomHairline} />
@@ -93,15 +97,14 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255, 253, 247, 0.72)',
   },
-  nativeCreamTint: {
+  nativeCreamVeil: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(255, 253, 247, 0.44)',
+    backgroundColor: 'rgba(255, 253, 247, 0.28)',
   },
   bottomHairline: {
     position: 'absolute',
@@ -109,7 +112,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: 1,
-    backgroundColor: 'rgba(90, 17, 32, 0.11)',
+    backgroundColor: 'rgba(90, 17, 32, 0.12)',
   },
   contentWrap: {
     width: '100%',

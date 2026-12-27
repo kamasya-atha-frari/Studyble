@@ -26,6 +26,7 @@ import {
   useResponsiveLayout,
   webPointerStyle,
 } from '../utils/responsive';
+import { useTabFocusEntrance } from '../utils/useTabFocusEntrance';
 
 export type ProfileSubScreen =
   | 'ManageProfile'
@@ -49,6 +50,7 @@ export function ProfileScreen({
 }: ProfileScreenProps) {
   const { isDesktopWeb } = useResponsiveLayout();
   const scrollY = useRef(new Animated.Value(0)).current;
+  const entranceStyle = useTabFocusEntrance();
   const [headerHeight, setHeaderHeight] = useState<number>(52);
   const [resetConfirmVisible, setResetConfirmVisible] =
     useState<boolean>(false);
@@ -85,29 +87,6 @@ export function ProfileScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.flex}>
-        {/* Sticky Frosted Translucent Header on Scroll */}
-        <FrostedScrollHeader
-          scrollY={scrollY}
-          onLayout={handleHeaderLayout}
-          contentStyle={[
-            styles.stickyHeaderInner,
-            isDesktopWeb && styles.contentInnerDesktop,
-          ]}
-        >
-          <Text style={styles.stickyHeaderTitle}>Profile</Text>
-          {profile.studentName ? (
-            <Animated.Text
-              style={[
-                styles.stickyUsernamePill,
-                { opacity: compactUserOpacity },
-              ]}
-              numberOfLines={1}
-            >
-              @{profile.studentName}
-            </Animated.Text>
-          ) : null}
-        </FrostedScrollHeader>
-
         <Animated.ScrollView
           style={styles.flex}
           contentContainerStyle={[
@@ -122,10 +101,11 @@ export function ProfileScreen({
             { useNativeDriver: true }
           )}
         >
-          <View
+          <Animated.View
             style={[
               styles.contentInner,
               isDesktopWeb && styles.contentInnerDesktop,
+              entranceStyle,
             ]}
           >
         {/* Centered Circular Ring Avatar With ONLY Username Underneath */}
@@ -383,8 +363,31 @@ export function ProfileScreen({
             </View>
           </SectionCard>
         </View>
-        </View>
+        </Animated.View>
         </Animated.ScrollView>
+
+        {/* Sticky Frosted Translucent Header positioned over scrolling content */}
+        <FrostedScrollHeader
+          scrollY={scrollY}
+          onLayout={handleHeaderLayout}
+          contentStyle={[
+            styles.stickyHeaderInner,
+            isDesktopWeb && styles.contentInnerDesktop,
+          ]}
+        >
+          <Text style={styles.stickyHeaderTitle}>Profile</Text>
+          {profile.studentName ? (
+            <Animated.Text
+              style={[
+                styles.stickyUsernamePill,
+                { opacity: compactUserOpacity },
+              ]}
+              numberOfLines={1}
+            >
+              @{profile.studentName}
+            </Animated.Text>
+          ) : null}
+        </FrostedScrollHeader>
       </View>
 
       {/* Reset Demo Data Confirmation Modal */}

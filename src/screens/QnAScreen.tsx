@@ -24,6 +24,7 @@ import {
   useResponsiveLayout,
   webPointerStyle,
 } from '../utils/responsive';
+import { useTabFocusEntrance } from '../utils/useTabFocusEntrance';
 
 interface QnAScreenProps {
   questions: QuestionItem[];
@@ -105,6 +106,7 @@ export function QnAScreen({
 }: QnAScreenProps) {
   const { isDesktopWeb } = useResponsiveLayout();
   const scrollY = useRef(new Animated.Value(0)).current;
+  const entranceStyle = useTabFocusEntrance();
   const [headerHeight, setHeaderHeight] = useState<number>(138);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [askModalVisible, setAskModalVisible] = useState<boolean>(false);
@@ -169,7 +171,200 @@ export function QnAScreen({
   return (
     <SafeAreaView style={styles.safeArea}>
       <View style={styles.flex}>
-        {/* Sticky Translucent Blurred Header + Live Search Bar on Scroll */}
+        <Animated.View
+          style={[
+            styles.container,
+            isDesktopWeb && styles.containerDesktop,
+            entranceStyle,
+          ]}
+        >
+          <Animated.FlatList
+            data={filteredQuestions}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={[
+              styles.listContent,
+              { paddingTop: headerHeight + 8 },
+            ]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={16}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
+              { useNativeDriver: true }
+            )}
+            ListHeaderComponent={
+              trimmedQuery.length > 0 && filteredQuestions.length > 0 ? (
+                <View style={styles.matchBanner}>
+                  <Text style={styles.matchBannerText}>
+                    Found {filteredQuestions.length} similar{' '}
+                    {filteredQuestions.length === 1 ? 'question' : 'questions'}{' '}
+                    — tap to view answers
+                  </Text>
+                </View>
+              ) : undefined
+            }
+            ListEmptyComponent={
+              trimmedQuery.length > 0 ? (
+                <EmptyStateBox
+                  title="No matching questions found"
+                  subtitle={`We couldn't find an existing answer for "${trimmedQuery}". Ask the community to get help from peers.`}
+                  actionLabel="Ask This Question"
+                  onAction={() => handleOpenAskModal(trimmedQuery)}
+                />
+              ) : (
+                <EmptyStateBox
+                  title="No questions yet"
+                  subtitle="Tap Ask above or post a question in any live study room to start the discussion."
+                  actionLabel="Ask a Question"
+                  onAction={() => handleOpenAskModal()}
+                />
+              )
+            }
+            renderItem={({ item }) => {
+              const isDiscarded = item.status === 'discarded';
+              const isAccepted =
+                !isDiscarded &&
+                (item.status === 'accepted' ||
+                  Boolean(item.verified) ||
+                  item.answers.some((a) => Boolean(a.verified)));
+
+              const originRoom = item.roomTitle || item.topic || 'General';
+              const askerName = item.author || 'Student Member';
+              const answerCount = item.answers.length;
+              const topAnswer = getTopAnswer(item);
+
+              return (
+                <Pressable
+                  onPress={() => onOpenQuestion(item.id)}
+                  style={({ pressed }) => [
+                    webPointerStyle,
+                    pressed && styles.cardPressed,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Open question from ${askerName} in ${originRoom}`}
+                >
+                  <SectionCard
+                    style={[
+                      styles.questionCard,
+                      isAccepted && styles.acceptedCard,
+                      isDiscarded && styles.discardedCard,
+                    ]}
+                  >
+                    {/* Origin Room + Time */}
+                    <View style={styles.topRow}>
+                      <View
+                        style={[
+                          styles.roomBadge,
+                          isDiscarded && styles.roomBadgeDiscarded,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.roomBadgeText,
+                            isDiscarded && styles.discardedMutedText,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {originRoom}
+                        </Text>
+                      </View>
+                      {item.createdAt ? (
+                        <Text style={styles.timeText}>{item.createdAt}</Text>
+                      ) : null}
+                    </View>
+
+                    {/* Asker + Optional Status Pill */}
+                    <View style={styles.askerRow}>
+                      <Text
+                        style={[
+                          styles.askerText,
+                          isDiscarded && styles.discardedMutedText,
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Asked by {askerName}
+                      </Text>
+
+                      {isAccepted ? (
+                        <View style={styles.acceptedPill}>
+                          <Text style={styles.acceptedPillText}>✓ Accepted</Text>
+                        </View>
+                      ) : isDiscarded ? (
+                        <View style={styles.discardedPill}>
+                          <Text style={styles.discardedPillText}>Downvoted</Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    {/* Question Text */}
+                    <Text
+                      style={[
+                        styles.questionTitle,
+                        isDiscarded && styles.discardedMutedText,
+                      ]}
+                    >
+                      {item.title}
+                    </Text>
+
+                    {/* Top / Accepted Answer Preview directly on the card */}
+                    {topAnswer ? (
+                      <View
+                        style={[
+                          styles.answerPreviewBox,
+                          isDiscarded && styles.answerPreviewBoxDiscarded,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.answerPreviewLabel,
+                            isDiscarded && styles.discardedMutedText,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {topAnswer.verified
+                            ? `✓ Accepted Answer · ${topAnswer.author}`
+                            : `Answer · ${topAnswer.author}`}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.answerPreviewBody,
+                            isDiscarded && styles.discardedMutedText,
+                          ]}
+                          numberOfLines={2}
+                        >
+                          {topAnswer.body}
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {/* Footer: Answer Count & Open Thread Cue */}
+                    <View style={styles.cardFooter}>
+                      <Text
+                        style={[
+                          styles.answerCountText,
+                          isDiscarded && styles.discardedMutedText,
+                        ]}
+                      >
+                        {answerCount}{' '}
+                        {answerCount === 1 ? 'answer' : 'answers'}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.openThreadText,
+                          isDiscarded && styles.discardedMutedText,
+                        ]}
+                      >
+                        View Answers →
+                      </Text>
+                    </View>
+                  </SectionCard>
+                </Pressable>
+              );
+            }}
+          />
+        </Animated.View>
+
+        {/* Sticky Translucent Blurred Header + Live Search Bar positioned over scrolling cards */}
         <FrostedScrollHeader
           scrollY={scrollY}
           onLayout={handleHeaderLayout}
@@ -236,193 +431,6 @@ export function QnAScreen({
             ) : null}
           </View>
         </FrostedScrollHeader>
-
-        <View style={[styles.container, isDesktopWeb && styles.containerDesktop]}>
-          <Animated.FlatList
-            data={filteredQuestions}
-            keyExtractor={(item) => item.id}
-            contentContainerStyle={[
-              styles.listContent,
-              { paddingTop: headerHeight + 8 },
-            ]}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            scrollEventThrottle={16}
-            onScroll={Animated.event(
-              [{ nativeEvent: { contentOffset: { y: scrollY } } }],
-              { useNativeDriver: true }
-            )}
-            ListHeaderComponent={
-              trimmedQuery.length > 0 && filteredQuestions.length > 0 ? (
-                <View style={styles.matchBanner}>
-                  <Text style={styles.matchBannerText}>
-                    Found {filteredQuestions.length} similar{' '}
-                    {filteredQuestions.length === 1 ? 'question' : 'questions'}{' '}
-                    — tap to view answers
-                  </Text>
-                </View>
-              ) : undefined
-            }
-          ListEmptyComponent={
-            trimmedQuery.length > 0 ? (
-              <EmptyStateBox
-                title="No matching questions found"
-                subtitle={`We couldn't find an existing answer for "${trimmedQuery}". Ask the community to get help from peers.`}
-                actionLabel="Ask This Question"
-                onAction={() => handleOpenAskModal(trimmedQuery)}
-              />
-            ) : (
-              <EmptyStateBox
-                title="No questions yet"
-                subtitle="Tap Ask above or post a question in any live study room to start the discussion."
-                actionLabel="Ask a Question"
-                onAction={() => handleOpenAskModal()}
-              />
-            )
-          }
-          renderItem={({ item }) => {
-            const isDiscarded = item.status === 'discarded';
-            const isAccepted =
-              !isDiscarded &&
-              (item.status === 'accepted' ||
-                Boolean(item.verified) ||
-                item.answers.some((a) => Boolean(a.verified)));
-
-            const originRoom = item.roomTitle || item.topic || 'General';
-            const askerName = item.author || 'Student Member';
-            const answerCount = item.answers.length;
-            const topAnswer = getTopAnswer(item);
-
-            return (
-              <Pressable
-                onPress={() => onOpenQuestion(item.id)}
-                style={({ pressed }) => [
-                  webPointerStyle,
-                  pressed && styles.cardPressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={`Open question from ${askerName} in ${originRoom}`}
-              >
-                <SectionCard
-                  style={[
-                    styles.questionCard,
-                    isAccepted && styles.acceptedCard,
-                    isDiscarded && styles.discardedCard,
-                  ]}
-                >
-                  {/* Origin Room + Time */}
-                  <View style={styles.topRow}>
-                    <View
-                      style={[
-                        styles.roomBadge,
-                        isDiscarded && styles.roomBadgeDiscarded,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.roomBadgeText,
-                          isDiscarded && styles.discardedMutedText,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {originRoom}
-                      </Text>
-                    </View>
-                    {item.createdAt ? (
-                      <Text style={styles.timeText}>{item.createdAt}</Text>
-                    ) : null}
-                  </View>
-
-                  {/* Asker + Optional Status Pill */}
-                  <View style={styles.askerRow}>
-                    <Text
-                      style={[
-                        styles.askerText,
-                        isDiscarded && styles.discardedMutedText,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      Asked by {askerName}
-                    </Text>
-
-                    {isAccepted ? (
-                      <View style={styles.acceptedPill}>
-                        <Text style={styles.acceptedPillText}>✓ Accepted</Text>
-                      </View>
-                    ) : isDiscarded ? (
-                      <View style={styles.discardedPill}>
-                        <Text style={styles.discardedPillText}>Downvoted</Text>
-                      </View>
-                    ) : null}
-                  </View>
-
-                  {/* Question Text */}
-                  <Text
-                    style={[
-                      styles.questionTitle,
-                      isDiscarded && styles.discardedMutedText,
-                    ]}
-                  >
-                    {item.title}
-                  </Text>
-
-                  {/* Top / Accepted Answer Preview directly on the card */}
-                  {topAnswer ? (
-                    <View
-                      style={[
-                        styles.answerPreviewBox,
-                        isDiscarded && styles.answerPreviewBoxDiscarded,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.answerPreviewLabel,
-                          isDiscarded && styles.discardedMutedText,
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {topAnswer.verified
-                          ? `✓ Accepted Answer · ${topAnswer.author}`
-                          : `Answer · ${topAnswer.author}`}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.answerPreviewBody,
-                          isDiscarded && styles.discardedMutedText,
-                        ]}
-                        numberOfLines={2}
-                      >
-                        {topAnswer.body}
-                      </Text>
-                    </View>
-                  ) : null}
-
-                  {/* Footer: Answer Count & Open Thread Cue */}
-                  <View style={styles.cardFooter}>
-                    <Text
-                      style={[
-                        styles.answerCountText,
-                        isDiscarded && styles.discardedMutedText,
-                      ]}
-                    >
-                      {answerCount}{' '}
-                      {answerCount === 1 ? 'answer' : 'answers'}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.openThreadText,
-                        isDiscarded && styles.discardedMutedText,
-                      ]}
-                    >
-                      View Answers →
-                    </Text>
-                  </View>
-                </SectionCard>
-              </Pressable>
-            );
-          }}
-        />
-        </View>
       </View>
 
       {/* Ask New Question Modal */}
